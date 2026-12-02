@@ -17,7 +17,14 @@ public sealed class SubtitleItem
         Text = s.Text;
         Original = s.Original;
         Meta = $"{s.Time:HH:mm:ss} · {s.SourceLanguage.ToUpperInvariant()} → {s.TargetLanguage.ToUpperInvariant()} · {s.Latency.TotalMilliseconds:0} ms";
+        Time = $"{s.Time:HH:mm}";
+        Route = $"{s.SourceLanguage.ToUpperInvariant()} → {s.TargetLanguage.ToUpperInvariant()}";
+        Latency = $"{s.Latency.TotalMilliseconds:0} ms";
     }
+
+    public string Time { get; }
+    public string Route { get; }
+    public string Latency { get; }
 
     public string Text { get; }
     public string Original { get; }

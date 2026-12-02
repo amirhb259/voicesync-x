@@ -24,12 +24,12 @@ public partial class UpdateWindow : Window
         _service = service;
         _manifest = manifest;
         var mb = (manifest.Package.Size / 1048576.0).ToString("0", CultureInfo.GetCultureInfo("de-DE"));
-        TitleText.Text = $"VoiceSync X {manifest.Version} ist verfügbar";
-        SubtitleText.Text = $"Installiert: {service.CurrentVersion.ToString(3)} · signiert · {mb} MB";
-        NotesText.Text = Summarize(manifest.Notes);
+        TitleText.Text = $"VoiceSync X {manifest.Version}";
+        SubtitleText.Text = $"Installiert: {service.CurrentVersion.ToString(3)} · {mb} MB · signiert";
+        NotesList.ItemsSource = ReleaseNotes.Summarize(manifest.Notes);
         if (!service.IsInstalled)
         {
-            InstallButton.Content = "Download-Seite öffnen";
+            InstallButton.Content = "Zur Download-Seite";
             SubtitleText.Text += " · portable Ausführung";
         }
         Loaded += (_, _) =>
@@ -43,18 +43,15 @@ public partial class UpdateWindow : Window
 
     public event Action<string>? Skipped;
 
-    private static string Summarize(string notes)
+    /// <summary>0 = download, 1 = verify, 2 = install. Done steps turn mint, the active one bright.</summary>
+    private void SetStep(int step)
     {
-        if (string.IsNullOrWhiteSpace(notes)) return "Fehlerbehebungen und Verbesserungen.";
-        var lines = notes.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var bullets = new System.Collections.Generic.List<string>();
-        foreach (var l in lines)
+        var steps = new[] { Step1, Step2, Step3 };
+        for (int i = 0; i < steps.Length; i++)
         {
-            if (l.StartsWith('#')) continue;
-            bullets.Add(l.TrimStart('-', '*', ' '));
-            if (bullets.Count == 3) break;
+            steps[i].Foreground = (System.Windows.Media.Brush)FindResource(i < step ? "AccentBrush" : i == step ? "TextBrush" : "TextFaintBrush");
+            steps[i].FontWeight = i == step ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        return string.Join("  ·  ", bullets);
     }
 
     private void PlaceBottomRight()
@@ -76,19 +73,29 @@ public partial class UpdateWindow : Window
         _installing = true;
         InstallButton.IsEnabled = false;
         SkipButton.Visibility = Visibility.Collapsed;
-        ErrorText.Visibility = Visibility.Collapsed;
+        ErrorPanel.Visibility = Visibility.Collapsed;
         ProgressPanel.Visibility = Visibility.Visible;
+        KickerText.Text = "WIRD AKTUALISIERT";
+        KickerText.Foreground = (System.Windows.Media.Brush)FindResource("AccentBrush");
+        Progress.IsIndeterminate = false;
+        Progress.Value = 0;
+        SetStep(0);
         LaterButton.Content = "Abbrechen";
         _cts = new CancellationTokenSource();
         try
         {
-            ProgressText.Text = "Wird heruntergeladen …";
+            var de = CultureInfo.GetCultureInfo("de-DE");
+            double totalMb = _manifest.Package.Size / 1048576.0;
+            ProgressText.Text = "Verbindung wird aufgebaut …";
             var progress = new Progress<double>(p =>
             {
                 Progress.Value = p;
-                ProgressText.Text = $"Wird heruntergeladen … {p.ToString("P0", CultureInfo.GetCultureInfo("de-DE"))}";
+                ProgressText.Text = $"{(p * totalMb).ToString("0", de)} von {totalMb.ToString("0", de)} MB · {p.ToString("P0", de)}";
+                if (p >= 1) { SetStep(1); ProgressText.Text = "Signatur und Prüfsumme werden geprüft …"; }
             });
             var package = await _service.DownloadAsync(_manifest, progress, _cts.Token);
+            SetStep(2);
+            Progress.IsIndeterminate = true;
             ProgressText.Text = "Signatur und Prüfsumme bestätigt · wird installiert …";
             LaterButton.IsEnabled = false;
             await _service.InstallAndRestartAsync(package, _manifest);
@@ -101,10 +108,13 @@ public partial class UpdateWindow : Window
         {
             Log.Error("Update failed", ex);
             ProgressPanel.Visibility = Visibility.Collapsed;
+            Progress.IsIndeterminate = false;
+            KickerText.Text = "UPDATE NICHT INSTALLIERT";
+            KickerText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
             ErrorText.Text = ex is UpdateVerificationException
                 ? $"Update abgelehnt: {ex.Message}"
                 : $"Update fehlgeschlagen: {UserMessages.Describe(ex)}";
-            ErrorText.Visibility = Visibility.Visible;
+            ErrorPanel.Visibility = Visibility.Visible;
             InstallButton.Content = "Erneut versuchen";
             InstallButton.IsEnabled = true;
             LaterButton.Content = "Schließen";

@@ -263,6 +263,16 @@ public sealed class PipelineFailureTests : IDisposable
 public class InstallLayoutPathTests
 {
     [Fact]
+    public void Test_instance_never_shares_the_default_install_folder()
+    {
+        var real = InstallLayout.DefaultRootFor(null);
+        var test = InstallLayout.DefaultRootFor("design");
+        Assert.NotEqual(real, test, StringComparer.OrdinalIgnoreCase);
+        Assert.False(test.StartsWith(real + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("VoiceSyncX", Path.GetFileName(test)); // keeps the dedicated-subfolder rule of the installer
+    }
+
+    [Fact]
     public void Root_with_trailing_separator_works_like_the_launcher_passes_it()
     {
         // AppContext.BaseDirectory (used by the launcher) always ends with a backslash.
@@ -363,5 +373,26 @@ public class FinalCleanupTests
         {
             try { Directory.Delete(parent, true); } catch { }
         }
+    }
+}
+
+public class ReleaseNotesTests
+{
+    [Fact]
+    public void Wrapped_list_items_stay_one_bullet()
+    {
+        const string notes = "### Neu\r\n- Komplett neue visuelle Identität: neues Logo, ruhiger\r\n  Mint-Akzent, kompakte Bedienelemente.\r\n- **Seitenleiste** mit `Übersicht`\r\n- Drittes\r\n- Viertes\r\n";
+        var bullets = ReleaseNotes.Summarize(notes);
+        Assert.Equal(3, bullets.Count);
+        Assert.Equal("Komplett neue visuelle Identität: neues Logo, ruhiger Mint-Akzent, kompakte Bedienelemente.", bullets[0]);
+        Assert.Equal("Seitenleiste mit Übersicht", bullets[1]);
+        Assert.Equal("Drittes", bullets[2]);
+    }
+
+    [Fact]
+    public void Empty_notes_fall_back_to_a_neutral_line()
+    {
+        Assert.Equal(new[] { ReleaseNotes.Fallback }, ReleaseNotes.Summarize(null));
+        Assert.Equal(new[] { ReleaseNotes.Fallback }, ReleaseNotes.Summarize("### Neu\n\n"));
     }
 }

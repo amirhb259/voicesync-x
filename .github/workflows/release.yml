@@ -136,7 +136,7 @@ jobs:
         run: |
           $m = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^##\s*\[$([regex]::Escape($env:VERSION))\][^\n]*\n(.*?)(?=^##\s|\z)")
           $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "VoiceSync X $env:VERSION" }
-          $notes += "`n`n---`n**Installation:** ``VoiceSyncX-Setup-$env:VERSION.exe`` herunterladen und ausführen. Bestehende Installationen aktualisieren sich in der App (signiert, mit automatischer Wiederherstellung).`n`nPrüfsummen: ``SHA256SUMS.txt``."
+          $notes += "`n`n---`n**Installation:** ``VoiceSyncX-Setup.exe`` (identisch mit ``VoiceSyncX-Setup-$env:VERSION.exe``) herunterladen und ausführen. Bestehende Installationen aktualisieren sich in der App (signiert, mit automatischer Wiederherstellung).`n`nPrüfsummen: ``SHA256SUMS.txt``."
           Set-Content notes.md $notes -Encoding utf8
 
       - name: Publish GitHub release

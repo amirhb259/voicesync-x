@@ -17,10 +17,15 @@ namespace VoiceSyncX.App.Views;
 
 public sealed class OverlayLine
 {
+    /// <summary>Identity used to keep existing lines (and their containers) when the board changes.</summary>
+    public string Key { get; init; } = "";
     public string Text { get; init; } = "";
-    public string Detail { get; init; } = "";
-    public Visibility DetailVisibility => string.IsNullOrEmpty(Detail) ? Visibility.Collapsed : Visibility.Visible;
+    public string Tag { get; init; } = "";
+    public string Original { get; init; } = "";
+    public Visibility TagVisibility => string.IsNullOrEmpty(Tag) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility OriginalVisibility => string.IsNullOrEmpty(Original) ? Visibility.Collapsed : Visibility.Visible;
     public double DetailFontSize { get; init; }
+    public double TagFontSize { get; init; }
 }
 
 /// <summary>
@@ -67,7 +72,7 @@ public partial class OverlayWindow : Window
         FontSize = s.FontSize;
         FontWeight = s.Bold ? FontWeights.SemiBold : FontWeights.Normal;
         Foreground = new SolidColorBrush(ParseColor(s.TextColor, Colors.White)) { Opacity = s.TextOpacity };
-        BackgroundBrush.Color = ParseColor(s.BackgroundColor, Color.FromRgb(14, 15, 18));
+        BackgroundBrush.Color = ParseColor(s.BackgroundColor, Color.FromRgb(12, 13, 15));
         BackgroundBrush.Opacity = s.BackgroundOpacity;
         Lines.MaxWidth = s.MaxWidth;
         ApplyCaptureExclusion();
@@ -76,17 +81,45 @@ public partial class OverlayWindow : Window
 
     public void ShowSubtitles(IReadOnlyList<Subtitle> subtitles)
     {
-        _lines.Clear();
-        foreach (var s in subtitles)
+        var desired = subtitles.Select(s =>
         {
             string tag = _settings.ShowLanguageTag ? $"{s.SourceLanguage.ToUpperInvariant()} → {s.TargetLanguage.ToUpperInvariant()}" : "";
             string original = _settings.ShowOriginal ? s.Original : "";
-            string detail = string.Join("  ·  ", new[] { tag, original }.Where(x => x.Length > 0));
-            _lines.Add(new OverlayLine { Text = s.Text, Detail = detail, DetailFontSize = Math.Max(10, _settings.FontSize * 0.55) });
-        }
+            return new OverlayLine
+            {
+                Key = $"{s.Id}|{s.Text}|{tag}|{original}|{_settings.FontSize}",
+                Text = s.Text,
+                Tag = tag,
+                Original = original,
+                DetailFontSize = Math.Max(10, _settings.FontSize * 0.55),
+                TagFontSize = Math.Max(10, _settings.FontSize * 0.5),
+            };
+        }).ToList();
+        SyncLines(desired);
 
         if (_lines.Count > 0 || _editMode) FadeIn();
         else FadeOut();
+    }
+
+    /// <summary>
+    /// Updates the visible lines in place: unchanged lines keep their containers (no re-animation),
+    /// only new lines are inserted and slide in.
+    /// </summary>
+    private void SyncLines(List<OverlayLine> desired)
+    {
+        var keys = desired.Select(d => d.Key).ToHashSet();
+        for (int i = _lines.Count - 1; i >= 0; i--)
+            if (!keys.Contains(_lines[i].Key)) _lines.RemoveAt(i);
+        for (int i = 0; i < desired.Count; i++)
+        {
+            if (i < _lines.Count && _lines[i].Key == desired[i].Key) continue;
+            int j = -1;
+            for (int k = i + 1; k < _lines.Count; k++)
+                if (_lines[k].Key == desired[i].Key) { j = k; break; }
+            if (j >= 0) _lines.Move(j, i);
+            else _lines.Insert(i, desired[i]);
+        }
+        while (_lines.Count > desired.Count) _lines.RemoveAt(_lines.Count - 1);
     }
 
     public void ShowPreview()
@@ -102,7 +135,7 @@ public partial class OverlayWindow : Window
     {
         _editMode = enabled;
         EditHint.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        Root.BorderBrush = enabled ? new SolidColorBrush(Color.FromRgb(0x5B, 0x7C, 0xFA)) : null;
+        Root.BorderBrush = enabled ? new SolidColorBrush(Color.FromRgb(0x5E, 0xC8, 0xA8)) : null;
         Root.BorderThickness = enabled ? new Thickness(1.5) : new Thickness(0);
         if (_hwnd != IntPtr.Zero) NativeMethods.MakeClickThroughToolWindow(_hwnd, clickThrough: !enabled);
         Cursor = enabled ? Cursors.SizeAll : null;

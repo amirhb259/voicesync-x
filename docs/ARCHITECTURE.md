@@ -6,7 +6,7 @@
 |---|---|
 | `VoiceSyncX.exe` (Startprogramm, ca. 11 MB) | Startmenü-Ziel; startet die aktuelle Version, überwacht Updates, stellt wieder her, übergibt Deinstallationen |
 | `VoiceSyncX.App.exe` (WPF, eigenständiges .NET 10) | Oberfläche, Overlay, Infobereich, Tastenkürzel, gesamte Audio-/KI-Pipeline, Deinstallationsfenster |
-| `VoiceSyncX-Setup-X.Y.Z.exe` | Installationsprogramm mit eingebettetem Paket |
+| `VoiceSyncX-Setup-X.Y.Z.exe` (auch als `VoiceSyncX-Setup.exe`) | Installationsprogramm mit eingebettetem Paket |
 
 Keine Dienste, Treiber, geplanten Aufgaben oder Administratorrechte.
 

@@ -5,6 +5,7 @@
 | Datei | Zweck |
 |---|---|
 | `VoiceSyncX-Setup-X.Y.Z.exe` | Installationsprogramm (Erstinstallation, Reparatur) |
+| `VoiceSyncX-Setup.exe` | Dieselbe Datei unter festem Namen; `releases/latest/download/VoiceSyncX-Setup.exe` liefert immer die neueste Version |
 | `VoiceSyncX-X.Y.Z-win-x64.zip` | Update-Paket (vollständiger Programmordner) |
 | `manifest.json` | Version, Hinweise, Paket-URL, Größe und SHA-256 |
 | `manifest.json.sig` | ECDSA-P-256/SHA-256-Signatur über die exakten Bytes von `manifest.json` |
@@ -54,7 +55,7 @@ Nach einem Update startet die App über das Startprogramm neu. Das Startprogramm
 `state.json` wird dauerhaft geschrieben (Flush, atomarer Austausch, Sicherung als `.bak`). Ist sie
 beschädigt, wird die Sicherung bzw. die neueste installierte Version verwendet.
 
-Manuell: **Mehr → Vorherige Version wiederherstellen**.
+Manuell: **Einstellungen → Vorherige Version wiederherstellen**.
 
 Getestet (1.0.x und erneut für 1.1.x): Update angewendet und gesund → absichtlich defekte Version
 (fehlende `VoiceSyncX.Core.dll`) → Absturz `0xE0434352` erkannt → automatische Wiederherstellung

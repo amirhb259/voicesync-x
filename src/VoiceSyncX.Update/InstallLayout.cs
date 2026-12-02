@@ -24,8 +24,19 @@ public sealed class InstallLayout
     public string LauncherPath => Path.Combine(Root, LauncherExeName);
     public string DownloadsDirectory => Path.Combine(Root, "downloads");
 
-    public static string DefaultRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "VoiceSyncX");
+    /// <summary>
+    /// %LOCALAPPDATA%\Programs\VoiceSyncX. A test instance (VOICESYNCX_INSTANCE) gets its own parent folder,
+    /// so an isolated installation can never land in, or detect, the real one.
+    /// </summary>
+    public static string DefaultRoot => DefaultRootFor(Uninstall.InstanceName);
+
+    public static string DefaultRootFor(string? instance)
+    {
+        var programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+        return instance is { Length: > 0 }
+            ? Path.Combine(programs, "VoiceSyncX-" + instance, "VoiceSyncX")
+            : Path.Combine(programs, "VoiceSyncX");
+    }
 
     public string AppDirectory(string version)
     {

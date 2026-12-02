@@ -290,6 +290,7 @@ public partial class App : Application
         menu.Items.Add(toggle);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("Beenden", null, (_, _) => Dispatcher.BeginInvoke(Quit));
+        TrayMenuRenderer.Apply(menu);
         _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, args) =>
         {

@@ -1,6 +1,6 @@
 ﻿<Project>
   <PropertyGroup>
-    <Version Condition="'$(Version)' == ''">1.1.0</Version>
+    <Version Condition="'$(Version)' == ''">1.2.0</Version>
     <Product>VoiceSync X</Product>
     <Company>VoiceSync X contributors</Company>
     <Copyright>Copyright (c) 2026 VoiceSync X contributors. MIT License.</Copyright>

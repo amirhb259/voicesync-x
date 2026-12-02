@@ -95,6 +95,9 @@ Step "Build branded installer"
 Run { dotnet publish src/VoiceSyncX.Setup @common "-p:PayloadDir=../../$Out/payload" "-p:PublishDir=../../$Out/setup/" }
 $setupName = "VoiceSyncX-Setup-$Version.exe"
 Copy-Item (Join-Path $setupDir "VoiceSyncX-Setup.exe") (Join-Path $releaseDir $setupName)
+# Same bytes under a constant name: github.com/<repo>/releases/latest/download/VoiceSyncX-Setup.exe
+# always serves the newest installer (used by the download button in the README).
+Copy-Item (Join-Path $setupDir "VoiceSyncX-Setup.exe") (Join-Path $releaseDir "VoiceSyncX-Setup.exe")
 
 Step "Update manifest"
 Run { dotnet build tools/VoiceSyncX.ReleaseTool -c $Configuration -nologo -v q }

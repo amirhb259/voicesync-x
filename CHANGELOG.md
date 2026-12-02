@@ -4,6 +4,32 @@ Alle wesentlichen Änderungen an VoiceSync X. Format nach
 [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionierung nach
 [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.2.0] - 2026-12-02
+
+### Neu
+- Komplett neue visuelle Identität „Ink & Mint“: neues Logo, tintenschwarze Flächen, ruhiger
+  Mint-Akzent, gruppierte Listen statt loser Zeilen, kompakte Bedienelemente.
+- Hauptfenster mit Seitenleiste (Übersicht, Audio, Untertitel, Modelle, Einstellungen) und
+  sanften Seitenübergängen.
+- Live-Status: pulsierender Statuspunkt, Pegelverlauf der erkannten Sprache, Messwerte für
+  Erkennung, Übersetzung und Rechenweg, Tastenkürzel als Tastenkappen.
+- Sprachroute „Gesprochene Sprache → Übersetzen in“ direkt auf der Übersicht.
+- Live-Vorschau der Untertitel-Einstellungen (Schrift, Farben, Deckkraft, Sprachkennung, Original).
+- Neu gestaltetes Untertitel-Overlay: Sprachkennung als kleines Etikett, neue Zeilen gleiten
+  kurz herein, bestehende Zeilen bleiben ruhig.
+- Neues Update-Overlay mit Schrittanzeige (Herunterladen → Signatur prüfen → Installieren) und
+  Fortschritt in MB.
+- Neues Installationsprogramm mit Schritt-Seitenleiste, neues Deinstallationsfenster, dunkles
+  Menü im Infobereich.
+- Jede Veröffentlichung enthält das Installationsprogramm zusätzlich unter dem festen Namen
+  `VoiceSyncX-Setup.exe` – der Download-Link in der README lädt immer die neueste Version.
+
+### Geändert
+- Alle Animationen sind kurz (90–220 ms) und auf 30 Bilder pro Sekunde begrenzt; der Pegelverlauf
+  läuft nur während der Übersetzung.
+- Testinstallationen (`VOICESYNCX_INSTANCE`) verwenden einen eigenen Standardordner und können eine
+  echte Installation weder erkennen noch verändern.
+
 ## [1.1.0] - 2026-12-02
 
 ### Neu

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="68" viewBox="0 0 380 68" role="img" aria-label="VoiceSync X für Windows herunterladen">
+  <title>VoiceSync X für Windows herunterladen</title>
+  <rect x="0.5" y="0.5" width="379" height="67" rx="14" fill="#5EC8A8"/>
+  <rect x="0.5" y="0.5" width="379" height="67" rx="14" fill="none" stroke="#4BB394"/>
+  <!-- Download-Symbol -->
+  <g transform="translate(26 18)" fill="none" stroke="#08130F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="0" y="0" width="32" height="32" rx="9" fill="#08130F" stroke="none" opacity="0.12"/>
+    <path d="M16 8v13"/>
+    <path d="M10.5 16.5 16 22l5.5-5.5"/>
+    <path d="M9.5 25.5h13"/>
+  </g>
+  <text x="74" y="31" fill="#08130F" font-family="Segoe UI Variable Display, Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="19" font-weight="600">Für Windows herunterladen</text>
+  <text x="74" y="50" fill="#08130F" fill-opacity="0.72" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif" font-size="12.5">VoiceSyncX-Setup.exe · neueste Version · kostenlos</text>
+</svg>

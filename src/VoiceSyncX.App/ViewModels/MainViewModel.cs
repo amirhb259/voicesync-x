@@ -86,6 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshMonitors();
         RebuildUnderstoodLanguages();
 
+        Recent.CollectionChanged += (_, _) => OnPropertyChanged(nameof(RecentCountText));
         _pipeline.StateChanged += (state, text) => dispatcher.BeginInvoke(() => OnPipelineState(state, text));
         _pipeline.Notice += msg => dispatcher.BeginInvoke(() => ShowBanner(msg, warning: true));
         _pipeline.SpeechLevel += level => dispatcher.BeginInvoke(() => SpeechLevel = level);
@@ -110,6 +111,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _stateKind = "idle"; // idle | loading | active | error
     [ObservableProperty] private string _runtimeText = "";
     [ObservableProperty] private string _latencyText = "";
+    [ObservableProperty] private string _recognitionMetric = "–";
+    [ObservableProperty] private string _translationMetric = "–";
+    [ObservableProperty] private string _runtimeMetric = "–";
     [ObservableProperty] private string? _banner;
     [ObservableProperty] private bool _bannerIsWarning;
     [ObservableProperty] private double _speechLevel;
@@ -118,6 +122,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ToggleLabel => IsActive ? "Übersetzung beenden" : IsBusy ? "Modelle werden geladen …" : "Übersetzung starten";
     public ObservableCollection<SubtitleItem> Recent { get; } = new();
+
+    public string RecentCountText => Recent.Count == 1 ? "1 Eintrag · nur bis zum Beenden" : $"{Recent.Count} Einträge · nur bis zum Beenden";
 
     partial void OnIsActiveChanged(bool value) => OnPropertyChanged(nameof(ToggleLabel));
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(ToggleLabel));
@@ -180,15 +186,27 @@ public sealed partial class MainViewModel : ObservableObject
             _ => "idle",
         };
         if (state == PipelineState.Listening)
+        {
             RuntimeText = $"Spracherkennung: {Describe(_pipeline.SpeechRuntime)} · Übersetzung: {Describe(_pipeline.TranslationRuntime)}";
+            RuntimeMetric = Short(_pipeline.SpeechRuntime) == Short(_pipeline.TranslationRuntime)
+                ? Short(_pipeline.SpeechRuntime)
+                : $"{Short(_pipeline.SpeechRuntime)} / {Short(_pipeline.TranslationRuntime)}";
+        }
         if (state == PipelineState.Stopped)
         {
             Recent.Clear(); // the session history only exists while translating
             LatencyText = "";
             RuntimeText = "";
+            RecognitionMetric = TranslationMetric = RuntimeMetric = "–";
             SpeechLevel = 0;
         }
     }
+
+    private static string Short(string? runtime) =>
+        runtime is null ? "–"
+        : runtime.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ? "GPU"
+        : runtime.Contains("Cpu", StringComparison.OrdinalIgnoreCase) ? "CPU"
+        : runtime;
 
     private static string Describe(string? runtime) =>
         runtime is null ? "–"
@@ -201,6 +219,8 @@ public sealed partial class MainViewModel : ObservableObject
         Recent.Insert(0, new SubtitleItem(s));
         while (Recent.Count > 30) Recent.RemoveAt(Recent.Count - 1);
         LatencyText = $"Zuletzt: Erkennung {s.RecognitionTime.TotalMilliseconds:0} ms · Übersetzung {s.TranslationTime.TotalMilliseconds:0} ms";
+        RecognitionMetric = $"{s.RecognitionTime.TotalMilliseconds:0} ms";
+        TranslationMetric = $"{s.TranslationTime.TotalMilliseconds:0} ms";
     }
 
     public void ShowBanner(string message, bool warning)
@@ -260,9 +280,16 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Hotkey split into keys for keycap display ("Strg", "Umschalt", "X").</summary>
+    public IReadOnlyList<string> HotkeyKeys => HotkeyDisplay.Split(" + ", StringSplitOptions.RemoveEmptyEntries);
+
     public string HotkeyDisplay => HotkeyGesture.TryParse(Settings.Hotkey, out var g) ? g.ToGermanString() : Settings.Hotkey;
 
-    partial void OnHotkeyStatusChanged(string value) => OnPropertyChanged(nameof(HotkeyDisplay));
+    partial void OnHotkeyStatusChanged(string value)
+    {
+        OnPropertyChanged(nameof(HotkeyDisplay));
+        OnPropertyChanged(nameof(HotkeyKeys));
+    }
 
     // ---------- Audio ----------
     public bool CaptureSystemAudio

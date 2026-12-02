@@ -48,7 +48,7 @@ verarbeiten **Sie** Sprachdaten dieser Personen – siehe dazu die
 
 ## Ihre Kontrolle
 
-- Transkripte speichern: **Mehr → Datenschutz** (standardmäßig aus).
-- Update-Prüfung: **Mehr → Updates** abschaltbar.
+- Transkripte speichern: **Einstellungen → Datenschutz** (standardmäßig aus).
+- Update-Prüfung: **Einstellungen → Updates** abschaltbar.
 - Bei der Deinstallation können Sie Modelle und Einstellungen löschen lassen; Diagnoseprotokolle
   liegen im gleichen Ordner und werden dabei mit entfernt.

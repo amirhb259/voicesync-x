@@ -91,3 +91,13 @@ public sealed class FormatConverter : IValueConverter
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>Binds a RadioButton to an index: checked when value == parameter; checking writes the parameter back.</summary>
+public sealed class IndexToBoolConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is int i && int.TryParse(parameter as string, out var p) && i == p;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is true && int.TryParse(parameter as string, out var p) ? p : Binding.DoNothing;
+}

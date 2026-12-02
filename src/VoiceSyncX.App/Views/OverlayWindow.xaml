@@ -7,34 +7,72 @@
         ResizeMode="NoResize" SizeToContent="WidthAndHeight"
         Left="-10000" Top="-10000"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType">
-    <Border x:Name="Root" CornerRadius="10" Padding="14,9,14,10" Opacity="0">
+    <Window.Resources>
+        <!-- Neue Zeilen gleiten kurz herein; bestehende Zeilen bleiben ruhig. -->
+        <Storyboard x:Key="LineIn" Timeline.DesiredFrameRate="30">
+            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.16" />
+            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)" From="5" To="0" Duration="0:0:0.2">
+                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+        </Storyboard>
+    </Window.Resources>
+
+    <!-- Kein Schatten außerhalb des Panels: ein schmaler transparenter Rand hält den Bereich klein. -->
+    <Border x:Name="Root" CornerRadius="10" Padding="14,9,16,10" Opacity="0" BorderThickness="0">
         <Border.Background>
-            <SolidColorBrush x:Name="BackgroundBrush" Color="#0E0F12" Opacity="0.62" />
+            <SolidColorBrush x:Name="BackgroundBrush" Color="#0C0D0F" Opacity="0.62" />
         </Border.Background>
         <StackPanel>
-            <StackPanel x:Name="EditHint" Visibility="Collapsed" Margin="0,0,0,6">
-                <TextBlock Text="Untertitel mit der Maus verschieben" FontSize="12" FontWeight="SemiBold" Foreground="#ECEDEF" />
-                <TextBlock Text="Danach in VoiceSync X auf „Fertig“ klicken" FontSize="11" Foreground="#A0A3AC" />
-            </StackPanel>
-            <ItemsControl x:Name="Lines" Margin="0,0,0,0" Focusable="False">
+            <!-- Hinweis im Verschiebemodus -->
+            <DockPanel x:Name="EditHint" Visibility="Collapsed" Margin="0,1,0,8">
+                <Border DockPanel.Dock="Left" Width="22" Height="22" CornerRadius="6" Background="#5EC8A8" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE7C2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#08130F"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Untertitel mit der Maus verschieben" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#ECEEF0" />
+                    <TextBlock Text="Danach in VoiceSync X auf „Fertig“ klicken" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="11" Foreground="#A0A5AD" />
+                </StackPanel>
+            </DockPanel>
+
+            <ItemsControl x:Name="Lines" Focusable="False">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Margin="0,2,0,2">
-                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                       FontFamily="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=Window}}"
-                                       FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=Window}}"
-                                       FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Window}}"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}">
-                                <TextBlock.Effect>
-                                    <DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity="0.55" Color="Black" RenderingBias="Performance" />
-                                </TextBlock.Effect>
-                            </TextBlock>
-                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,1,0,0"
-                                       Visibility="{Binding DetailVisibility}"
-                                       FontFamily="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=Window}}"
-                                       FontSize="{Binding DetailFontSize}" Opacity="0.62"
-                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        </StackPanel>
+                        <Grid Margin="0,3,0,3">
+                            <Grid.RenderTransform>
+                                <TranslateTransform />
+                            </Grid.RenderTransform>
+                            <Grid.Triggers>
+                                <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                    <BeginStoryboard Storyboard="{StaticResource LineIn}" />
+                                </EventTrigger>
+                            </Grid.Triggers>
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap"
+                                           FontFamily="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           FontSize="{Binding FontSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}">
+                                    <TextBlock.Effect>
+                                        <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.5" Color="Black" RenderingBias="Performance" />
+                                    </TextBlock.Effect>
+                                    <!-- Sprachkennung als kleines Etikett vor dem Satz -->
+                                    <InlineUIContainer BaselineAlignment="Center">
+                                        <Border CornerRadius="4" Padding="6,1,6,2" Margin="0,0,10,0" Visibility="{Binding TagVisibility}"
+                                                BorderThickness="1" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}" Opacity="0.55">
+                                            <TextBlock Text="{Binding Tag}" FontFamily="Segoe UI Variable Text, Segoe UI" FontWeight="SemiBold"
+                                                       FontSize="{Binding TagFontSize}"
+                                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        </Border>
+                                    </InlineUIContainer><Run Text="{Binding Text, Mode=OneTime}" />
+                                </TextBlock>
+                                <TextBlock Text="{Binding Original}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                           Visibility="{Binding OriginalVisibility}"
+                                           FontFamily="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           FontSize="{Binding DetailFontSize}" Opacity="0.62"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            </StackPanel>
+                        </Grid>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

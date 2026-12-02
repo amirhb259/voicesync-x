@@ -40,7 +40,7 @@ Fenster darüber. Geprüfte Wege:
    „exklusiven Vollbild“ automatisch als randlose Fenster. Das Overlay funktioniert dort ohne Zutun.
    Wer die Optimierung in den Kompatibilitätseinstellungen eines Spiels abgeschaltet hat, kann sie
    wieder einschalten.
-4. **Zweiter Bildschirm** – im Reiter „Untertitel“ lässt sich jeder Bildschirm wählen; das funktioniert
+4. **Zweiter Bildschirm** – auf der Seite „Untertitel“ lässt sich jeder Bildschirm wählen; das funktioniert
    mit jedem Darstellungsmodus.
 
 **Entscheidung:** 3 und 4 unterstützen, echtes exklusives Vollbild erkennen und darauf hinweisen.
@@ -48,6 +48,8 @@ Die Erkennung nutzt `SHQueryUserNotificationState() == QUNS_RUNNING_D3D_FULL_SCR
 dokumentierte Shell-Funktion, die nur den Benachrichtigungszustand liest) und zeigt einen Hinweis
 im Programm und im Infobereich.
 
-**Teststand:** Das Overlay wurde über Fenster- und randlosen Inhalten unter Windows 11 geprüft. Die
-Erkennung ist wie dokumentiert umgesetzt, wurde aber noch nicht mit einem Spiel im echten
-exklusiven Vollbild getestet. Rückmeldungen sind willkommen.
+**Teststand:** Das Overlay wurde über Fenster- und randlosen Inhalten unter Windows 11 geprüft.
+Die Erkennung wurde im Dezember 2026 (Version 1.2.0) mit einem laufenden Spiel bestätigt, das
+Windows als Direct3D-Vollbild meldete (`QUNS_RUNNING_D3D_FULL_SCREEN`): Der Hinweis erschien wie
+vorgesehen, das Spiel wurde dabei weder berührt noch in den Hintergrund gedrängt. Weitere
+Rückmeldungen zu einzelnen Spielen sind willkommen.

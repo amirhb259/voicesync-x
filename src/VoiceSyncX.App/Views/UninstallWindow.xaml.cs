@@ -27,7 +27,7 @@ public partial class UninstallWindow : Window
             ? (bytes / (double)(1L << 30)).ToString("0.0", de) + " GB"
             : Math.Max(1, bytes >> 20).ToString(de) + " MB";
         DataText.Text = bytes > 0
-            ? $"Belegt derzeit {size}. Ohne Häkchen bleiben sie für eine spätere Neuinstallation erhalten."
+            ? $"Belegt derzeit {size}. Ausgeschaltet bleiben sie für eine spätere Neuinstallation erhalten."
             : "Es sind keine heruntergeladenen Modelle vorhanden.";
     }
 
@@ -66,6 +66,7 @@ public partial class UninstallWindow : Window
             ProgressPage.Visibility = Visibility.Collapsed;
             DonePage.Visibility = Visibility.Visible;
             Headline.Text = "Deinstallation abgeschlossen";
+            PrimaryButton.Style = (Style)FindResource("PrimaryButton");
             PrimaryButton.Content = "Schließen";
             PrimaryButton.IsEnabled = CloseButton.IsEnabled = true;
             SecondaryButton.Visibility = Visibility.Collapsed;
@@ -75,6 +76,7 @@ public partial class UninstallWindow : Window
         {
             Log.Error("Uninstall failed", ex);
             ProgressText.Text = $"Die Deinstallation konnte nicht abgeschlossen werden: {UserMessages.Describe(ex)}";
+            PrimaryButton.Style = (Style)FindResource(typeof(System.Windows.Controls.Button));
             PrimaryButton.Content = "Schließen";
             PrimaryButton.IsEnabled = CloseButton.IsEnabled = true;
             _done = true;

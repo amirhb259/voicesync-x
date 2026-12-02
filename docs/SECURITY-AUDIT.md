@@ -60,6 +60,22 @@ in den Unit-Tests). Sie sind behoben und durch neue Tests abgedeckt:
 | Gestaltete Deinstallation inkl. Daten; eigene Datei des Nutzers im Ordner bleibt erhalten | bestanden |
 | Stille Deinstallation | bestanden |
 
+## End-to-End-Abnahme (1.2.0)
+
+Neues Design, unveränderte Update- und Sicherheitslogik. Alle Szenarien in einer isolierten
+Testinstanz (eigener Registry-Eintrag, eigene Verknüpfungen, eigener Daten- und Installationsordner):
+
+| Szenario | Ergebnis |
+|---|---|
+| Stille Installation 1.1.0 (ca. 10 s) | bestanden |
+| **1.1.0 → 1.2.0** über das alte 1.1-Update-Overlay; signiertes Manifest, gesunder Start, neues Startprogramm übernommen | bestanden |
+| 1.2.0 → 1.2.1 über das neue Update-Overlay mit Schrittanzeige; ältere Version aufgeräumt | bestanden |
+| Wiederherstellung 1.2.1 → 1.2.0 über „Einstellungen“ | bestanden |
+| Gestaltete Deinstallation (Daten behalten): Programm, Registry-Eintrag und Verknüpfungen entfernt | bestanden |
+| Installation über die neue Oberfläche (Optionen → Fortschritt → Fertig → Starten), danach stille Deinstallation | bestanden |
+| Testinstanz erkennt und verändert die echte Installation nicht (eigener Standardordner) | bestanden |
+| Echte Übersetzung (Systemton, Grafikkarte) in der neuen Oberfläche; Modelltests (10) | bestanden |
+
 ## Bekannte Grenzen
 
 - **Freeze-Angriff:** Wer den Update-Server kontrolliert, kann neue Versionen zurückhalten
@@ -69,5 +85,6 @@ in den Unit-Tests). Sie sind behoben und durch neue Tests abgedeckt:
   `SHA256SUMS.txt` prüfen; spätere Updates sind kryptografisch signiert.
 - **Benutzerbeschreibbarer Installationsordner:** Wie bei allen Benutzerinstallationen kann
   Schadsoftware mit Benutzerrechten Programmdateien verändern; sie hätte dann ohnehin dieselben Rechte.
-- **Exklusives Vollbild:** Die Erkennung nutzt eine dokumentierte Windows-Schnittstelle, wurde aber
-  noch nicht mit einem Spiel im echten exklusiven Vollbild getestet.
+- **Exklusives Vollbild:** Die Erkennung nutzt eine dokumentierte Windows-Schnittstelle und wurde mit
+  einem laufenden Spiel bestätigt, das Windows als Direct3D-Vollbild meldete; über solchen Spielen
+  kann das Overlay prinzipbedingt nicht erscheinen.
