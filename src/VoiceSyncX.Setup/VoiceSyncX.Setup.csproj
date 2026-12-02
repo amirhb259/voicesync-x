@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>VoiceSyncX-Setup</AssemblyName>
+    <RootNamespace>VoiceSyncX.Setup</RootNamespace>
+    <ApplicationIcon>..\..\assets\voicesyncx.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\VoiceSyncX.Update\VoiceSyncX.Update.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
+    <Resource Include="..\..\assets\voicesyncx.ico" Link="Assets\voicesyncx.ico" />
+    <!-- Same design system as the app. -->
+    <Page Include="..\VoiceSyncX.App\Themes\Theme.xaml" Link="Themes\Theme.xaml" />
+  </ItemGroup>
+  <!-- build/build.ps1 passes -p:PayloadDir=<dir with package.zip, VoiceSyncX.exe, version.txt> -->
+  <ItemGroup Condition="'$(PayloadDir)' != ''">
+    <EmbeddedResource Include="$(PayloadDir)\package.zip" LogicalName="payload.package.zip" />
+    <EmbeddedResource Include="$(PayloadDir)\VoiceSyncX.exe" LogicalName="payload.launcher.exe" />
+    <EmbeddedResource Include="$(PayloadDir)\version.txt" LogicalName="payload.version.txt" />
+  </ItemGroup>
+</Project>

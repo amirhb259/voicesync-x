@@ -1,0 +1,17 @@
+bin/
+obj/
+out/
+out-*/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+*.swp
+TestResults/
+# Never commit model weights or signing keys
+*.gguf
+*.bin
+*.pem
+*.key
+!models/silero_vad.onnx

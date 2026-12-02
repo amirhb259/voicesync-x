@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore VoiceSyncX.sln
+
+      - name: Build
+        run: dotnet build VoiceSyncX.sln -c Release --no-restore
+
+      - name: Unit tests
+        # The multi-GB speech/translation models are not downloaded in CI; tests that need them
+        # are reported as skipped. The bundled Silero VAD tests do run.
+        env:
+          VOICESYNCX_SKIP_MODEL_TESTS: "1"
+        run: dotnet test tests/VoiceSyncX.Tests -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+
+  package:
+    # Proves the installer and update package still build on every change (unsigned).
+    runs-on: windows-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build release artifacts (unsigned)
+        shell: pwsh
+        run: ./build/build.ps1 -Version 0.0.0-ci -SkipTests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-preview
+          path: out/release/VoiceSyncX-Setup-*.exe
+          retention-days: 7

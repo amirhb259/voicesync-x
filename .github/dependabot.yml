@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      ai-runtimes:
+        patterns: ["Whisper.net*", "LLamaSharp*", "Microsoft.ML.OnnxRuntime*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

@@ -1,0 +1,29 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, what you expected and what you saw.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VoiceSync X version
+      placeholder: "About tab, e.g. 1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows version, GPU and driver
+      placeholder: "Windows 11 24H2, Radeon RX 9070 XT, Adrenalin 25.x"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt
+      description: About → Diagnostic logs. Logs contain technical events only, never speech.
+      render: text
