@@ -38,7 +38,7 @@ jobs:
         # are reported as skipped. The bundled Silero VAD tests do run.
         env:
           VOICESYNCX_SKIP_MODEL_TESTS: "1"
-        run: dotnet test tests/VoiceSyncX.Tests -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+        run: dotnet test tests/VoiceSyncX.Tests -c Release --logger "trx;LogFileName=results.trx" --results-directory TestResults
 
       - name: Upload test results
         if: always()
