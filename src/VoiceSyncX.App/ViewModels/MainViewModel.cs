@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -30,12 +31,13 @@ public sealed record Choice<T>(T Value, string Label)
 
 public sealed partial class MainViewModel : ObservableObject
 {
-    private static readonly Language AutoDetect = new("auto", "Auto-detect", "Auto-detect");
+    private static readonly Language AutoDetect = new("auto", "Auto-detect", "Automatisch erkennen");
+    private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
 
     private readonly SettingsStore _store;
     private readonly TranslationPipeline _pipeline;
     private readonly UpdateService _updates;
-    private readonly Dispatcher _dispatcher;
+    private readonly AutostartService _autostart;
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _restartTimer;
     private readonly ModelDownloader _downloader = new();
@@ -47,16 +49,15 @@ public sealed partial class MainViewModel : ObservableObject
         Settings = settings;
         _pipeline = pipeline;
         _updates = updates;
-        _dispatcher = dispatcher;
+        _autostart = new AutostartService(updates.Layout);
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => FlushSave(), dispatcher);
         _restartTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(700), DispatcherPriority.Background, async (_, _) => await RestartIfActiveAsync(), dispatcher);
 
-        // Hardware & defaults
         var gpu = GpuInfo.Primary();
         bool vulkan = GpuInfo.IsVulkanAvailable();
         GpuText = gpu is null
-            ? "No dedicated GPU detected — CPU mode"
-            : $"{gpu.Name} · {gpu.DedicatedGiB:0.#} GB · {(vulkan ? "Vulkan available" : "Vulkan driver missing")}";
+            ? "Keine dedizierte Grafikkarte gefunden – Berechnung auf der CPU."
+            : $"{gpu.Name} · {gpu.DedicatedGiB.ToString("0.#", De)} GB · {(vulkan ? "Vulkan verfügbar" : "Vulkan-Treiber fehlt")}";
         bool gpuUsable = gpu is not null && vulkan && settings.Backend != ComputeBackend.Cpu;
         var recommendedMt = ModelCatalog.RecommendedTranslation(gpu?.DedicatedGiB ?? 0, gpuUsable);
         var recommendedAsr = ModelCatalog.RecommendedSpeech(gpuUsable);
@@ -65,20 +66,31 @@ public sealed partial class MainViewModel : ObservableObject
 
         SpeechModels = new(ModelCatalog.OfKind(ModelKind.Speech).Select(m => new ModelItemViewModel(m, _downloader, SelectModel) { IsSelected = m.Id == settings.SpeechModelId, IsRecommended = m.Id == recommendedAsr.Id }));
         TranslationModels = new(ModelCatalog.OfKind(ModelKind.Translation).Select(m => new ModelItemViewModel(m, _downloader, SelectModel) { IsSelected = m.Id == settings.TranslationModelId, IsRecommended = m.Id == recommendedMt.Id }));
-        foreach (var m in SpeechModels.Concat(TranslationModels)) m.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ModelItemViewModel.IsInstalled) or nameof(ModelItemViewModel.IsDownloading)) OnPropertyChanged(nameof(ModelsReady)); OnPropertyChanged(nameof(ModelsHint)); };
+        foreach (var m in SpeechModels.Concat(TranslationModels))
+        {
+            m.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(ModelItemViewModel.IsInstalled) or nameof(ModelItemViewModel.IsDownloading))
+                {
+                    OnPropertyChanged(nameof(ModelsReady));
+                    OnPropertyChanged(nameof(ModelsHint));
+                }
+            };
+        }
 
-        TargetLanguages = Languages.TranslationTargets;
+        TargetLanguages = Languages.TranslationTargets.OrderBy(l => l.Display, StringComparer.Create(De, true)).ToList();
         SpokenOptions = new[] { AutoDetect }.Concat(Languages.SpokenLanguages).ToList();
-        FontFamilies = Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+        FontFamilies = Fonts.SystemFontFamilies.Select(f => f.Source).OrderBy(n => n, StringComparer.Create(De, true)).ToList();
         RefreshDevices();
         RefreshApps();
         RefreshMonitors();
+        RebuildUnderstoodLanguages();
 
-        _pipeline.StateChanged += (state, text) => _dispatcher.BeginInvoke(() => OnPipelineState(state, text));
-        _pipeline.Notice += msg => _dispatcher.BeginInvoke(() => ShowBanner(msg, warning: true));
-        _pipeline.SpeechLevel += level => _dispatcher.BeginInvoke(() => SpeechLevel = level);
+        _pipeline.StateChanged += (state, text) => dispatcher.BeginInvoke(() => OnPipelineState(state, text));
+        _pipeline.Notice += msg => dispatcher.BeginInvoke(() => ShowBanner(msg, warning: true));
+        _pipeline.SpeechLevel += level => dispatcher.BeginInvoke(() => SpeechLevel = level);
 
-        VersionText = $"Version {updates.CurrentVersion.ToString(3)}{(updates.IsInstalled ? "" : " · portable")}";
+        VersionText = $"Version {updates.CurrentVersion.ToString(3)}{(updates.IsInstalled ? "" : " · portable Ausführung")}";
         _loading = false;
     }
 
@@ -94,7 +106,7 @@ public sealed partial class MainViewModel : ObservableObject
     // ---------- Activation ----------
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private string _statusText = "Ready";
+    [ObservableProperty] private string _statusText = "Bereit";
     [ObservableProperty] private string _stateKind = "idle"; // idle | loading | active | error
     [ObservableProperty] private string _runtimeText = "";
     [ObservableProperty] private string _latencyText = "";
@@ -104,7 +116,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private int _selectedTab;
     [ObservableProperty] private string _hotkeyStatus = "";
 
-    public string ToggleLabel => IsActive ? "Stop translating" : IsBusy ? "Loading models…" : "Start translating";
+    public string ToggleLabel => IsActive ? "Übersetzung beenden" : IsBusy ? "Modelle werden geladen …" : "Übersetzung starten";
     public ObservableCollection<SubtitleItem> Recent { get; } = new();
 
     partial void OnIsActiveChanged(bool value) => OnPropertyChanged(nameof(ToggleLabel));
@@ -120,7 +132,7 @@ public sealed partial class MainViewModel : ObservableObject
                 .Where(m => m is not null && !m.IsInstalled).Select(m => m!).ToList();
             if (missing.Count == 0) return "";
             long bytes = missing.Sum(m => m.SizeBytes);
-            return $"Download the selected models first ({bytes / (double)(1L << 30):0.0} GB, one time).";
+            return $"Bitte zuerst die ausgewählten Modelle herunterladen ({(bytes / (double)(1L << 30)).ToString("0.0", De)} GB, einmalig).";
         }
     }
 
@@ -128,31 +140,27 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task ToggleAsync()
     {
         if (IsBusy) return;
-        if (IsActive)
-        {
-            IsBusy = true;
-            try { await _pipeline.StopAsync(); }
-            finally { IsBusy = false; }
-            return;
-        }
-
-        if (!ModelsReady)
-        {
-            SelectedTab = 3;
-            ShowBanner(ModelsHint, warning: true);
-            return;
-        }
-
         IsBusy = true;
-        Banner = null;
         try
         {
+            if (IsActive)
+            {
+                await _pipeline.StopAsync();
+                return;
+            }
+            if (!ModelsReady)
+            {
+                SelectedTab = 3;
+                ShowBanner(ModelsHint, warning: true);
+                return;
+            }
+            Banner = null;
             FlushSave();
             await _pipeline.StartAsync(Settings);
         }
         catch (Exception ex)
         {
-            ShowBanner(ex.GetBaseException().Message, warning: true);
+            ShowBanner(UserMessages.Describe(ex), warning: true);
         }
         finally
         {
@@ -172,23 +180,27 @@ public sealed partial class MainViewModel : ObservableObject
             _ => "idle",
         };
         if (state == PipelineState.Listening)
-            RuntimeText = $"Speech: {Describe(_pipeline.SpeechRuntime)} · Translation: {Describe(_pipeline.TranslationRuntime)}";
+            RuntimeText = $"Spracherkennung: {Describe(_pipeline.SpeechRuntime)} · Übersetzung: {Describe(_pipeline.TranslationRuntime)}";
         if (state == PipelineState.Stopped)
         {
-            Recent.Clear(); // session history only lives while active
+            Recent.Clear(); // the session history only exists while translating
             LatencyText = "";
+            RuntimeText = "";
             SpeechLevel = 0;
         }
     }
 
     private static string Describe(string? runtime) =>
-        runtime is null ? "–" : runtime.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ? "GPU (Vulkan)" : runtime.Contains("Cpu", StringComparison.OrdinalIgnoreCase) || runtime.Contains("CPU") ? "CPU" : runtime;
+        runtime is null ? "–"
+        : runtime.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ? "Grafikkarte (Vulkan)"
+        : runtime.Contains("Cpu", StringComparison.OrdinalIgnoreCase) ? "Prozessor (CPU)"
+        : runtime;
 
     public void OnSubtitle(Subtitle s)
     {
         Recent.Insert(0, new SubtitleItem(s));
         while (Recent.Count > 30) Recent.RemoveAt(Recent.Count - 1);
-        LatencyText = $"Last: recognition {s.RecognitionTime.TotalMilliseconds:0} ms · translation {s.TranslationTime.TotalMilliseconds:0} ms";
+        LatencyText = $"Zuletzt: Erkennung {s.RecognitionTime.TotalMilliseconds:0} ms · Übersetzung {s.TranslationTime.TotalMilliseconds:0} ms";
     }
 
     public void ShowBanner(string message, bool warning)
@@ -207,13 +219,33 @@ public sealed partial class MainViewModel : ObservableObject
     public Language? SelectedTargetLanguage
     {
         get => TargetLanguages.FirstOrDefault(l => l.Code == Settings.TargetLanguage);
-        set { if (value is not null) Update(() => Settings.TargetLanguage = value.Code, live: true); }
+        set
+        {
+            if (value is null) return;
+            Update(() => Settings.TargetLanguage = value.Code, live: true);
+            RebuildUnderstoodLanguages();
+        }
     }
 
     public Language? SelectedSpokenLanguage
     {
         get => SpokenOptions.FirstOrDefault(l => l.Code == Settings.SpokenLanguage) ?? AutoDetect;
         set { if (value is not null) Update(() => Settings.SpokenLanguage = value.Code, live: true); }
+    }
+
+    /// <summary>Languages the user understands besides the target language: shown untranslated → hidden.</summary>
+    public ObservableCollection<LanguageChipViewModel> UnderstoodLanguages { get; } = new();
+
+    private void RebuildUnderstoodLanguages()
+    {
+        UnderstoodLanguages.Clear();
+        foreach (var l in TargetLanguages.Where(l => l.Code != Settings.TargetLanguage))
+            UnderstoodLanguages.Add(new LanguageChipViewModel(l, Settings.IgnoredLanguages.Contains(l.Code), OnUnderstoodChanged));
+    }
+
+    private void OnUnderstoodChanged()
+    {
+        Update(() => Settings.IgnoredLanguages = UnderstoodLanguages.Where(c => c.IsChecked).Select(c => c.Language.Code).ToList(), live: true, property: null);
     }
 
     // ---------- Hotkey ----------
@@ -227,6 +259,10 @@ public sealed partial class MainViewModel : ObservableObject
             HotkeyChangeRequested?.Invoke(Settings.Hotkey);
         }
     }
+
+    public string HotkeyDisplay => HotkeyGesture.TryParse(Settings.Hotkey, out var g) ? g.ToGermanString() : Settings.Hotkey;
+
+    partial void OnHotkeyStatusChanged(string value) => OnPropertyChanged(nameof(HotkeyDisplay));
 
     // ---------- Audio ----------
     public bool CaptureSystemAudio
@@ -254,14 +290,17 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var n in Settings.SelectedApps.Concat(running.Select(r => r.ProcessName)).Concat(AudioDevices.SuggestedApps))
             if (!names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n);
 
+        bool wasLoading = _loading;
+        _loading = true;
         AppChoices.Clear();
         foreach (var name in names)
         {
             var r = running.Where(a => a.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-            string detail = r.Count == 0 ? "not running" : r.Any(a => a.IsActive) ? "playing audio" : "running";
+            string detail = r.Count == 0 ? "nicht gestartet" : r.Any(a => a.IsActive) ? "spielt Ton ab" : "läuft";
             bool selected = Settings.SelectedApps.Contains(name, StringComparer.OrdinalIgnoreCase);
             AppChoices.Add(new AppChoiceViewModel(name, selected, detail, OnAppSelectionChanged));
         }
+        _loading = wasLoading;
     }
 
     private void OnAppSelectionChanged()
@@ -269,7 +308,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_loading) return;
         Settings.SelectedApps = AppChoices.Where(a => a.IsSelected).Select(a => a.Name).ToList();
         SaveSoon();
-        _pipeline.UpdateLiveSettings(Settings); // the app scanner picks up new selections live
+        _pipeline.UpdateLiveSettings(Settings); // the app scanner picks selections up live
     }
 
     public ObservableCollection<Choice<string?>> OutputDevices { get; } = new();
@@ -280,8 +319,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OutputDevices.Clear();
         Microphones.Clear();
-        OutputDevices.Add(new Choice<string?>(null, "Windows default output"));
-        Microphones.Add(new Choice<string?>(null, "Windows default microphone"));
+        OutputDevices.Add(new Choice<string?>(null, "Windows-Standardausgabe"));
+        Microphones.Add(new Choice<string?>(null, "Windows-Standardmikrofon"));
         try
         {
             foreach (var d in AudioDevices.GetDevices(DataFlow.Render)) OutputDevices.Add(new Choice<string?>(d.Id, d.Name));
@@ -298,13 +337,13 @@ public sealed partial class MainViewModel : ObservableObject
     public Choice<string?>? SelectedOutputDevice
     {
         get => OutputDevices.FirstOrDefault(d => d.Value == Settings.OutputDeviceId) ?? OutputDevices.FirstOrDefault();
-        set { if (value is not null) Update(() => Settings.OutputDeviceId = value.Value, restart: true); }
+        set { if (value is not null && value.Value != Settings.OutputDeviceId) Update(() => Settings.OutputDeviceId = value.Value, restart: true); }
     }
 
     public Choice<string?>? SelectedMicrophone
     {
         get => Microphones.FirstOrDefault(d => d.Value == Settings.MicrophoneDeviceId) ?? Microphones.FirstOrDefault();
-        set { if (value is not null) Update(() => Settings.MicrophoneDeviceId = value.Value, restart: true); }
+        set { if (value is not null && value.Value != Settings.MicrophoneDeviceId) Update(() => Settings.MicrophoneDeviceId = value.Value, restart: true); }
     }
 
     public bool HideOnMicSpeech
@@ -334,12 +373,12 @@ public sealed partial class MainViewModel : ObservableObject
     // ---------- Overlay ----------
     public IReadOnlyList<Choice<OverlayAnchor>> Anchors { get; } = new[]
     {
-        new Choice<OverlayAnchor>(OverlayAnchor.TopLeft, "Top left"),
-        new Choice<OverlayAnchor>(OverlayAnchor.TopCenter, "Top center"),
-        new Choice<OverlayAnchor>(OverlayAnchor.TopRight, "Top right"),
-        new Choice<OverlayAnchor>(OverlayAnchor.BottomLeft, "Bottom left"),
-        new Choice<OverlayAnchor>(OverlayAnchor.BottomCenter, "Bottom center"),
-        new Choice<OverlayAnchor>(OverlayAnchor.BottomRight, "Bottom right"),
+        new Choice<OverlayAnchor>(OverlayAnchor.TopLeft, "Oben links"),
+        new Choice<OverlayAnchor>(OverlayAnchor.TopCenter, "Oben mittig"),
+        new Choice<OverlayAnchor>(OverlayAnchor.TopRight, "Oben rechts"),
+        new Choice<OverlayAnchor>(OverlayAnchor.BottomLeft, "Unten links"),
+        new Choice<OverlayAnchor>(OverlayAnchor.BottomCenter, "Unten mittig"),
+        new Choice<OverlayAnchor>(OverlayAnchor.BottomRight, "Unten rechts"),
     };
 
     public Choice<OverlayAnchor>? SelectedAnchor
@@ -364,17 +403,17 @@ public sealed partial class MainViewModel : ObservableObject
     public void RefreshMonitors()
     {
         Monitors.Clear();
-        Monitors.Add(new Choice<int>(-1, "Primary display"));
+        Monitors.Add(new Choice<int>(-1, "Hauptbildschirm"));
         var screens = System.Windows.Forms.Screen.AllScreens;
         for (int i = 0; i < screens.Length; i++)
-            Monitors.Add(new Choice<int>(i, $"Display {i + 1} · {screens[i].Bounds.Width}×{screens[i].Bounds.Height}{(screens[i].Primary ? " (primary)" : "")}"));
+            Monitors.Add(new Choice<int>(i, $"Bildschirm {i + 1} · {screens[i].Bounds.Width} × {screens[i].Bounds.Height}{(screens[i].Primary ? " (Haupt)" : "")}"));
         OnPropertyChanged(nameof(SelectedMonitor));
     }
 
     public Choice<int>? SelectedMonitor
     {
         get => Monitors.FirstOrDefault(m => m.Value == Overlay.Monitor) ?? Monitors.FirstOrDefault();
-        set { if (value is not null) Update(() => Overlay.Monitor = value.Value, overlay: true); }
+        set { if (value is not null && value.Value != Overlay.Monitor) Update(() => Overlay.Monitor = value.Value, overlay: true); }
     }
 
     public IReadOnlyList<string> FontFamilies { get; }
@@ -396,8 +435,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ShowLanguageTag { get => Overlay.ShowLanguageTag; set => Update(() => Overlay.ShowLanguageTag = value, overlay: true); }
     public bool HideFromScreenCapture { get => Overlay.HideFromScreenCapture; set => Update(() => Overlay.HideFromScreenCapture = value, overlay: true); }
 
-    public IReadOnlyList<string> TextSwatches { get; } = new[] { "#FFFFFF", "#F5E6A8", "#BFE3FF", "#C8F2D2", "#FFD0C4", "#D9D9DE" };
-    public IReadOnlyList<string> BackgroundSwatches { get; } = new[] { "#0E0F12", "#1B1D24", "#0F1A2E", "#1A1410", "#000000", "#2A2C33" };
+    public IReadOnlyList<string> TextSwatches { get; } = new[] { "#FFFFFF", "#F2E3A4", "#C2E1FF", "#CBEFD4", "#FFD3C7", "#D9DAE0" };
+    public IReadOnlyList<string> BackgroundSwatches { get; } = new[] { "#0E0F12", "#1B1D24", "#101A2C", "#1B1510", "#000000", "#2A2C33" };
 
     public string TextColor
     {
@@ -415,6 +454,10 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void SetBackgroundColor(string c) => BackgroundColor = c;
 
     [ObservableProperty] private bool _isEditingPosition;
+
+    public string EditPositionLabel => IsEditingPosition ? "Fertig" : "Verschieben …";
+
+    partial void OnIsEditingPositionChanged(bool value) => OnPropertyChanged(nameof(EditPositionLabel));
 
     [RelayCommand]
     private void ToggleEditPosition()
@@ -454,9 +497,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public IReadOnlyList<Choice<ComputeBackend>> Backends { get; } = new[]
     {
-        new Choice<ComputeBackend>(ComputeBackend.Auto, "Automatic (GPU if available)"),
-        new Choice<ComputeBackend>(ComputeBackend.Vulkan, "GPU · Vulkan (AMD, NVIDIA, Intel)"),
-        new Choice<ComputeBackend>(ComputeBackend.Cpu, "CPU only"),
+        new Choice<ComputeBackend>(ComputeBackend.Auto, "Automatisch (Grafikkarte, falls vorhanden)"),
+        new Choice<ComputeBackend>(ComputeBackend.Vulkan, "Grafikkarte · Vulkan (AMD, NVIDIA, Intel)"),
+        new Choice<ComputeBackend>(ComputeBackend.Cpu, "Nur Prozessor (CPU)"),
     };
 
     public Choice<ComputeBackend>? SelectedBackend
@@ -466,7 +509,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (value is null || value.Value == Settings.Backend) return;
             Update(() => Settings.Backend = value.Value);
-            ShowBanner("Compute backend changes take effect after restarting VoiceSync X.", warning: false);
+            ShowBanner("Die Änderung der Recheneinheit wird nach einem Neustart von VoiceSync X wirksam.", warning: false);
         }
     }
 
@@ -480,7 +523,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (item.Info.Kind == ModelKind.Speech) Settings.SpeechModelId = item.Info.Id;
             else Settings.TranslationModelId = item.Info.Id;
-        }, restart: true);
+        }, restart: true, property: null);
         OnPropertyChanged(nameof(ModelsReady));
         OnPropertyChanged(nameof(ModelsHint));
     }
@@ -496,20 +539,16 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenModelsFolder()
-    {
-        Directory.CreateDirectory(AppPaths.ModelsDirectory);
-        Process.Start(new ProcessStartInfo(AppPaths.ModelsDirectory) { UseShellExecute = true });
-    }
+    private void OpenModelsFolder() => OpenFolder(AppPaths.ModelsDirectory);
 
     // ---------- Updates ----------
     public string VersionText { get; }
-    [ObservableProperty] private string _updateStatus = "";
+    [ObservableProperty] private string _updateStatus = "Noch nicht geprüft.";
     [ObservableProperty] private bool _isCheckingUpdates;
 
     public bool AutoCheckUpdates { get => Settings.CheckForUpdates; set => Update(() => Settings.CheckForUpdates = value); }
     public bool CanRollback => _updates.CanRollback;
-    public string RollbackLabel => _updates.PreviousVersion is { } v ? $"Roll back to {v}" : "Roll back";
+    public string RollbackLabel => _updates.PreviousVersion is { } v ? $"Zurück zu Version {v}" : "Vorherige Version";
 
     [RelayCommand]
     public async Task CheckForUpdatesAsync() => await CheckForUpdatesCoreAsync(userInitiated: true);
@@ -518,7 +557,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (IsCheckingUpdates) return;
         IsCheckingUpdates = true;
-        UpdateStatus = "Checking…";
+        UpdateStatus = "Suche nach Updates …";
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -527,18 +566,20 @@ public sealed partial class MainViewModel : ObservableObject
             SaveSoon();
             if (result.IsNewer && !_updates.IsBadVersion(result.Manifest.Version) && (userInitiated || Settings.SkippedVersion != result.Manifest.Version))
             {
-                UpdateStatus = $"Version {result.Manifest.Version} is available (signature verified).";
+                UpdateStatus = $"Version {result.Manifest.Version} ist verfügbar (Signatur geprüft).";
                 UpdateAvailable?.Invoke(result.Manifest);
             }
             else
             {
-                UpdateStatus = $"You're up to date · checked {DateTime.Now:HH:mm}";
+                UpdateStatus = $"VoiceSync X ist aktuell · geprüft um {DateTime.Now:HH:mm} Uhr";
             }
         }
         catch (Exception ex)
         {
-            UpdateStatus = ex is UpdateVerificationException ? $"Rejected: {ex.Message}" : $"Update check failed: {ex.GetBaseException().Message}";
-            Log.Warn(UpdateStatus);
+            UpdateStatus = ex is UpdateVerificationException
+                ? $"Update abgelehnt: {ex.Message}"
+                : $"Prüfung fehlgeschlagen: {UserMessages.Describe(ex)}";
+            Log.Warn($"Update check: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -546,35 +587,50 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public void SkipVersion(string version) => Update(() => Settings.SkippedVersion = version);
+    public void SkipVersion(string version) => Update(() => Settings.SkippedVersion = version, property: null);
 
     [RelayCommand]
-    private void Rollback()
+    private async Task RollbackAsync()
     {
-        try { _updates.RollbackAndRestart(); }
-        catch (Exception ex) { ShowBanner(ex.Message, warning: true); }
+        try { await _updates.RollbackAndRestartAsync(); }
+        catch (Exception ex) { ShowBanner(UserMessages.Describe(ex), warning: true); }
     }
 
-    // ---------- Privacy ----------
+    // ---------- General / privacy ----------
+    public bool AutostartAvailable => _autostart.IsAvailable;
+
+    public bool StartWithWindows
+    {
+        get => _autostart.IsEnabled;
+        set
+        {
+            if (!_autostart.TrySet(value)) ShowBanner("Der Autostart konnte nicht geändert werden.", warning: true);
+            OnPropertyChanged();
+        }
+    }
+
     public bool SaveTranscripts { get => Settings.SaveTranscripts; set => Update(() => Settings.SaveTranscripts = value, live: true); }
     public bool StartMinimized { get => Settings.StartMinimized; set => Update(() => Settings.StartMinimized = value); }
 
     [RelayCommand]
-    private void OpenTranscripts()
-    {
-        Directory.CreateDirectory(AppPaths.TranscriptsDirectory);
-        Process.Start(new ProcessStartInfo(AppPaths.TranscriptsDirectory) { UseShellExecute = true });
-    }
+    private void OpenTranscripts() => OpenFolder(AppPaths.TranscriptsDirectory);
 
     [RelayCommand]
-    private void OpenLogs()
-    {
-        Directory.CreateDirectory(AppPaths.LogsDirectory);
-        Process.Start(new ProcessStartInfo(AppPaths.LogsDirectory) { UseShellExecute = true });
-    }
+    private void OpenLogs() => OpenFolder(AppPaths.LogsDirectory);
 
     [RelayCommand]
-    private void OpenUrl(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    private void OpenUrl(string url)
+    {
+        // Only our own fixed links are opened (never URLs from untrusted content).
+        if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
+            Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private static void OpenFolder(string path)
+    {
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { path }, UseShellExecute = false });
+    }
 
     // ---------- Plumbing ----------
     private void Update(Action apply, bool restart = false, bool overlay = false, bool live = false, string? also = null, [CallerMemberName] string? property = null)
@@ -596,16 +652,21 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task RestartIfActiveAsync()
     {
         _restartTimer.Stop();
-        if (!IsActive || IsBusy) return;
+        if (!IsActive) return;
+        if (IsBusy)
+        {
+            _restartTimer.Start(); // try again once the current start/stop has finished
+            return;
+        }
         IsBusy = true;
         try
         {
-            await _pipeline.StopAsync();
-            await _pipeline.StartAsync(Settings);
+            FlushSave();
+            await _pipeline.RestartAsync(Settings);
         }
         catch (Exception ex)
         {
-            ShowBanner(ex.GetBaseException().Message, warning: true);
+            ShowBanner(UserMessages.Describe(ex), warning: true);
         }
         finally
         {

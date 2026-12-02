@@ -13,8 +13,8 @@ public static partial class TranscriptFilter
     // Normalised (lower-case, no punctuation) phrases Whisper emits on non-speech audio.
     private static readonly HashSet<string> Hallucinations = new HashSet<string>(new[]
     {
-        "thank you", "thanks for watching", "thank you for watching", "thank you so much for watching",
-        "please subscribe", "subscribe to my channel", "like and subscribe", "bye", "you", "so", "uh", "um", "hmm",
+        "thanks for watching", "thank you for watching", "thank you so much for watching",
+        "please subscribe", "subscribe to my channel", "like and subscribe",
         "subtitles by the amaraorg community", "transcription by castingwords",
         "untertitel im auftrag des zdf fur funk 2017", "untertitel im auftrag des zdf 2017", "untertitel im auftrag des zdf",
         "untertitel der amaraorg community", "untertitelung des zdf fur funk 2017", "vielen dank fur ihre aufmerksamkeit",
@@ -25,6 +25,13 @@ public static partial class TranscriptFilter
         "спасибо за просмотр", "ご視聴ありがとうございました", "チャンネル登録をお願いします", "字幕由amaraorg社区提供",
         "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目", "시청해주셔서 감사합니다", "napisy wykonane przez spolecznosc amaraorg",
         "altyazi mk", "izlediginiz icin tesekkurler",
+    }.Select(Normalize), StringComparer.Ordinal);
+
+    // Short phrases that are real replies but also typical hallucinations: dropped only when
+    // Whisper itself is not confident that there was speech.
+    private static readonly HashSet<string> SuspiciousShort = new HashSet<string>(new[]
+    {
+        "thank you", "thanks", "bye", "you", "so", "uh", "um", "hmm", "okay", "danke", "tschuss",
     }.Select(Normalize), StringComparer.Ordinal);
 
     [GeneratedRegex(@"[\[\(\*♪♫][^\]\)\*♪♫]{0,40}[\]\)\*♪♫]")]
@@ -42,6 +49,7 @@ public static partial class TranscriptFilter
 
         var norm = Normalize(text);
         if (norm.Length == 0 || Hallucinations.Contains(norm)) return null;
+        if (SuspiciousShort.Contains(norm) && (r.NoSpeechProbability > 0.25f || r.AverageProbability < 0.7f)) return null;
         if (norm.Contains("amaraorg", StringComparison.Ordinal) || norm.Contains("untertitel im auftrag", StringComparison.Ordinal))
             return null;
 

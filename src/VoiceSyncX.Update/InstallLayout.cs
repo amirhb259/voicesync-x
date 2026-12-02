@@ -16,7 +16,7 @@ public sealed class InstallLayout
     public const string LauncherExeName = "VoiceSyncX.exe";
     public const string BundledLauncherFolder = "_launcher";
 
-    public InstallLayout(string root) => Root = Path.GetFullPath(root);
+    public InstallLayout(string root) => Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
     public string Root { get; }
     public string StatePath => Path.Combine(Root, "state.json");
@@ -27,14 +27,21 @@ public sealed class InstallLayout
     public static string DefaultRoot =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "VoiceSyncX");
 
-    public string AppDirectory(string version) => Path.Combine(Root, "app-" + version);
+    public string AppDirectory(string version)
+    {
+        ManifestVersion.RequireStrict(version);
+        var dir = Path.GetFullPath(Path.Combine(Root, "app-" + version));
+        if (!dir.StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Der Versionsordner liegt außerhalb des Installationsordners.");
+        return dir;
+    }
     public string AppExe(string version) => Path.Combine(AppDirectory(version), AppExeName);
-    public string HealthFile(string version) => Path.Combine(HealthDirectory, version + ".ok");
+    public string HealthFile(string version) => Path.Combine(HealthDirectory, ManifestVersion.RequireStrict(version) + ".ok");
 
     public InstallState LoadState() => InstallState.Load(StatePath);
     public void SaveState(InstallState state) => state.Save(StatePath);
 
-    public bool IsHealthy(string version) => File.Exists(HealthFile(version));
+    public bool IsHealthy(string version) => ManifestVersion.IsStrict(version) && File.Exists(HealthFile(version));
 
     public void MarkHealthy(string version)
     {
@@ -61,6 +68,6 @@ public sealed class InstallLayout
         Directory.Exists(Root)
             ? Directory.EnumerateDirectories(Root, "app-*")
                 .Select(d => Path.GetFileName(d)[4..])
-                .Where(v => !v.EndsWith(".staging", StringComparison.Ordinal) && ManifestVersion.TryParse(v, out _))
+                .Where(ManifestVersion.IsStrict)
             : [];
 }

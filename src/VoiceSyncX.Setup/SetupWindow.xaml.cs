@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,7 +19,7 @@ public partial class SetupWindow : Window
     {
         InitializeComponent();
         var version = Installer.PayloadVersion;
-        VersionText.Text = version is null ? "Development build — no payload" : $"Version {version} · free & open source";
+        VersionText.Text = version is null ? "Entwicklungsversion – ohne Anwendung" : $"Version {version} · kostenlos und quelloffen";
         PrimaryButton.IsEnabled = version is not null;
         PathBox.Text = _root;
         ShowExisting();
@@ -26,27 +27,43 @@ public partial class SetupWindow : Window
 
     private void ShowExisting()
     {
-        var installed = Installer.InstalledVersion(_root);
+        string? installed = null;
+        try { installed = Installer.InstalledVersion(_root); }
+        catch { /* unreadable state: treated as a fresh install */ }
+
         if (installed is null)
         {
-            ExistingText.Visibility = Visibility.Collapsed;
-            PrimaryButton.Content = "Install";
+            bool safe = Uninstall.IsSafeInstallTarget(_root);
+            ExistingText.Visibility = safe ? Visibility.Collapsed : Visibility.Visible;
+            ExistingText.Text = "Dieser Ordner enthält bereits andere Dateien. Bitte einen anderen Speicherort wählen.";
+            PrimaryButton.Content = "Installieren";
+            PrimaryButton.IsEnabled = safe && Installer.HasPayload;
             return;
         }
         ExistingText.Visibility = Visibility.Visible;
-        ExistingText.Text = $"Version {installed} is installed here. It will be kept as a rollback version.";
-        PrimaryButton.Content = installed == Installer.PayloadVersion ? "Repair" : "Update";
+        ExistingText.Text = installed == Installer.PayloadVersion
+            ? $"Version {installed} ist hier bereits installiert und wird repariert."
+            : $"Version {installed} ist installiert und bleibt als Wiederherstellungsversion erhalten.";
+        PrimaryButton.Content = installed == Installer.PayloadVersion ? "Reparieren" : "Aktualisieren";
+        PrimaryButton.IsEnabled = Installer.HasPayload;
     }
 
     private void OnBrowse(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Choose install folder", InitialDirectory = Directory.Exists(_root) ? _root : Path.GetDirectoryName(_root) };
+        var parent = Path.GetDirectoryName(_root);
+        var dlg = new OpenFolderDialog { Title = "Speicherort für VoiceSync X wählen", InitialDirectory = Directory.Exists(parent) ? parent : null };
         if (dlg.ShowDialog(this) == true)
         {
-            _root = dlg.FolderName.EndsWith("VoiceSyncX", StringComparison.OrdinalIgnoreCase) ? dlg.FolderName : Path.Combine(dlg.FolderName, "VoiceSyncX");
+            _root = Installer.NormalizeRoot(dlg.FolderName);
             PathBox.Text = _root;
             ShowExisting();
         }
+    }
+
+    private void OnLink(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string url } && url.StartsWith("https://", StringComparison.Ordinal))
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
     }
 
     private async void OnPrimary(object sender, RoutedEventArgs e)
@@ -68,7 +85,7 @@ public partial class SetupWindow : Window
     {
         if (Installer.IsAppRunning(_root))
         {
-            var answer = MessageBox.Show(this, "VoiceSync X is running. Close it and continue?", "VoiceSync X Setup", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+            var answer = MessageBox.Show(this, "VoiceSync X ist geöffnet. Soll es beendet werden, um fortzufahren?", "VoiceSync X Einrichtung", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (answer != MessageBoxResult.OK) return;
             Installer.CloseRunningApp(_root);
         }
@@ -92,7 +109,9 @@ public partial class SetupWindow : Window
         }
         catch (Exception ex)
         {
-            ErrorText.Text = ex.Message;
+            ErrorText.Text = ex is UnauthorizedAccessException
+                ? "Zugriff verweigert. Bitte einen Ordner wählen, auf den Sie Schreibzugriff haben."
+                : ex.Message;
             SetStage(Stage.Failed);
         }
     }
@@ -110,11 +129,11 @@ public partial class SetupWindow : Window
         CloseButton.IsEnabled = !busy;
         PrimaryButton.Content = stage switch
         {
-            Stage.Done => LaunchCheck.IsChecked == true ? "Launch" : "Finish",
-            Stage.Failed => "Retry",
+            Stage.Done => LaunchCheck.IsChecked == true ? "Starten" : "Fertig",
+            Stage.Failed => "Erneut versuchen",
             _ => PrimaryButton.Content,
         };
-        SecondaryButton.Content = stage == Stage.Done ? "Close" : "Cancel";
+        SecondaryButton.Content = stage == Stage.Done ? "Schließen" : "Abbrechen";
     }
 
     private void OnCancel(object sender, RoutedEventArgs e)

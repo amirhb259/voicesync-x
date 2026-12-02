@@ -1,46 +1,47 @@
-# Third-party notices
+# Drittanbieter-Hinweise
 
-VoiceSync X is MIT-licensed. It redistributes or downloads the following third-party components.
-All of them permit free redistribution in an open-source application. License texts are linked;
-each license's copyright notice is reproduced below as required.
+VoiceSync X steht unter der MIT-Lizenz. Die Anwendung liefert die folgenden Komponenten mit bzw.
+lädt die folgenden Modelle auf Wunsch herunter. Alle erlauben die freie Weitergabe in einer
+Open-Source-Anwendung. Die vollständigen Lizenz- und Hinweistexte der mitgelieferten Laufzeiten
+befinden sich im Programmordner unter `licenses\`.
 
-## Bundled software (shipped inside the installer)
+## Mitgelieferte Software
 
-| Component | Version | License | Copyright |
+| Komponente | Version | Lizenz | Copyright |
 |---|---|---|---|
-| [whisper.cpp / ggml](https://github.com/ggml-org/whisper.cpp) (via Whisper.net runtimes) | 1.9.1 runtime | MIT | Copyright (c) 2023-2026 The ggml authors |
+| [whisper.cpp / ggml](https://github.com/ggml-org/whisper.cpp) (über Whisper.net-Laufzeiten) | 1.9.1 | MIT | Copyright (c) 2023-2026 The ggml authors |
 | [Whisper.net](https://github.com/sandrohanea/whisper.net) | 1.9.1 | MIT | Copyright (c) 2024 sandrohanea |
-| [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) (via LLamaSharp backends) | LLamaSharp 0.30.0 | MIT | Copyright (c) 2023-2026 The ggml authors |
+| [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) (über LLamaSharp-Backends) | LLamaSharp 0.30.0 | MIT | Copyright (c) 2023-2026 The ggml authors |
 | [LLamaSharp](https://github.com/SciSharp/LLamaSharp) | 0.30.0 | MIT | Copyright (c) 2023 SciSharp STACK |
 | [NAudio](https://github.com/naudio/NAudio) | 3.3.0 | MIT | Copyright (c) 2020 Mark Heath |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | 1.32.0 | MIT | Copyright (c) Microsoft Corporation |
-| [Silero VAD](https://github.com/snakers4/silero-vad) model `silero_vad.onnx` | v6 | MIT | Copyright (c) 2020-present Silero Team |
-| [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | 8.4.0 | MIT | Copyright (c) .NET Foundation and Contributors |
-| [.NET runtime / WPF / Windows Forms](https://github.com/dotnet/runtime) | 10.0 | MIT | Copyright (c) .NET Foundation and Contributors |
-| [Vulkan loader](https://github.com/KhronosGroup/Vulkan-Loader) | provided by the GPU driver, not bundled | Apache-2.0 | The Khronos Group Inc. |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | 1.32.0 | MIT (+ eigene Drittanbieter-Hinweise in `licenses\onnxruntime-ThirdPartyNotices.txt`) | Copyright (c) Microsoft Corporation |
+| [Silero VAD](https://github.com/snakers4/silero-vad), Modell `silero_vad.onnx` | v6 | MIT | Copyright (c) 2020-present Silero Team |
+| [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | 8.4.2 | MIT | Copyright (c) .NET Foundation and Contributors |
+| [.NET-Laufzeit, WPF, Windows Forms](https://github.com/dotnet/runtime) | 10.0 | MIT (+ `licenses\dotnet-runtime-THIRD-PARTY-NOTICES.txt`) | Copyright (c) .NET Foundation and Contributors |
+| [Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader) | vom Grafiktreiber, nicht mitgeliefert | Apache-2.0 | The Khronos Group Inc. |
 
-## Models (downloaded on first use, after you click Download)
+## Modelle (Download erst nach Ihrem Klick auf „Herunterladen“)
 
-| Model | Source | License |
+| Modell | Quelle | Lizenz |
 |---|---|---|
-| OpenAI Whisper large-v3-turbo / small / base (ggml conversions) | [huggingface.co/ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | MIT — Copyright (c) 2022 OpenAI |
-| Qwen3.5-9B (GGUF Q4_K_M) | [huggingface.co/unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), original [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | Apache-2.0 — Copyright (c) Alibaba Cloud |
-| Qwen3.5-4B (GGUF Q4_K_M) | [huggingface.co/ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), original [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | Apache-2.0 — Copyright (c) Alibaba Cloud |
+| OpenAI Whisper large-v3-turbo / small / base (ggml-Konvertierungen) | [huggingface.co/ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | MIT – Copyright (c) 2022 OpenAI |
+| Qwen3.5-9B (GGUF Q4_K_M) | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), Original [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | Apache-2.0 – Copyright (c) Alibaba Cloud |
+| Qwen3.5-4B (GGUF Q4_K_M) | [ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF), Original [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | Apache-2.0 – Copyright (c) Alibaba Cloud |
 
-Every model file is pinned by size and SHA-256 in `src/VoiceSyncX.Core/Models/ModelCatalog.cs`
-and verified after download.
+Jede Modelldatei ist in `src/VoiceSyncX.Core/Models/ModelCatalog.cs` mit Größe und SHA-256
+festgelegt und wird nach dem Download geprüft. Die Modelle werden unverändert verwendet.
 
-## Models evaluated and deliberately not used
+## Geprüft und bewusst nicht verwendet
 
-| Model | Reason |
+| Modell | Grund |
 |---|---|
-| NLLB-200, Aya Expanse, Tower/TowerInstruct | CC-BY-NC (non-commercial) |
-| Tencent Hunyuan-MT / HY-MT | License excludes the EU, UK and South Korea |
-| TranslateGemma, MiLMMT | Gemma Terms (use restrictions, remote-restriction clause) — not OSI-compatible |
+| NLLB-200, Aya Expanse, Tower/TowerInstruct | CC-BY-NC (nur nicht-kommerziell) |
+| Tencent Hunyuan-MT / HY-MT | Lizenz schließt EU, Vereinigtes Königreich und Südkorea aus |
+| TranslateGemma, MiLMMT | Gemma-Bedingungen (Nutzungsbeschränkungen, Fernsperr-Klausel) |
 
 ---
 
-### MIT License (applies to all MIT components above)
+### MIT-Lizenz (gilt für alle oben als MIT gekennzeichneten Komponenten)
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -62,7 +63,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Apache License 2.0 (Qwen3.5 models)
+### Apache License 2.0 (Qwen3.5-Modelle)
 
-Full text: https://www.apache.org/licenses/LICENSE-2.0 — the models are used unmodified
-(quantised GGUF conversions by the linked repositories).
+Volltext: https://www.apache.org/licenses/LICENSE-2.0 – die Modelle werden unverändert
+(als quantisierte GGUF-Konvertierungen der verlinkten Repositorys) verwendet und nicht mit
+VoiceSync X weitergegeben, sondern auf Wunsch direkt von Hugging Face geladen.

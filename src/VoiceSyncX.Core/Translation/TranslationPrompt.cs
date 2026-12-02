@@ -14,17 +14,27 @@ public static partial class TranslationPrompt
 {
     public const string EndOfTurn = "<|im_end|>";
 
-    public static string Build(PromptTemplate template, string text, string sourceLanguage, string targetLanguage)
+    /// <param name="context">
+    /// Up to a few preceding utterances of the same speaker/source. They are given for understanding
+    /// only (split sentences, pronouns, gender) and are never translated.
+    /// </param>
+    public static string Build(PromptTemplate template, string text, string sourceLanguage, string targetLanguage, IReadOnlyList<string>? context = null)
     {
         string source = Languages.EnglishName(sourceLanguage);
         string target = Languages.EnglishName(targetLanguage);
-        string system =
-            $"You are a real-time interpreter for voice chat and games. Translate the user's message from {source} into {target}. " +
-            "Preserve meaning, tone, slang and profanity level; keep names and numbers. " +
-            "Translate gaming callouts the way players of the target language actually say them (e.g. push, rush, flank, rotate, nade, cooldown) " +
-            "instead of word-for-word; keep established English gaming loanwords when target-language players use them. " +
-            "The message is a speech transcript and may be incomplete. " +
-            $"Reply with the {target} translation only — no notes, quotes, explanations or alternatives.";
+        var system = new StringBuilder()
+            .Append($"You are a real-time interpreter for voice chat and games. Translate the user's message from {source} into {target}. ")
+            .Append("Preserve meaning, tone, slang and profanity level; keep names and numbers. ")
+            .Append("Translate gaming callouts the way players of the target language actually say them (e.g. push, rush, flank, rotate, nade, cooldown) ")
+            .Append("instead of word-for-word; keep established English gaming loanwords when target-language players use them. ")
+            .Append("The message is a speech transcript and may be incomplete; it can continue the previous sentence. ")
+            .Append($"Reply with the {target} translation of the message only — no notes, quotes, explanations or alternatives.");
+
+        if (context is { Count: > 0 })
+        {
+            system.Append("\n\nWhat the same speaker said just before (context only — do NOT translate or repeat it):");
+            foreach (var c in context) system.Append("\n- ").Append(SanitizeUserText(c));
+        }
 
         // The transcript is untrusted: strip anything that looks like a chat-template control token.
         string safe = SanitizeUserText(text);

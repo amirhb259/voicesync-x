@@ -40,6 +40,7 @@ public sealed class EngineFixture : IAsyncLifetime
     }
 }
 
+[Collection("models")]
 public sealed class EngineIntegrationTests(EngineFixture fx, ITestOutputHelper output) : IClassFixture<EngineFixture>
 {
     [Fact]
@@ -133,6 +134,25 @@ public sealed class EngineIntegrationTests(EngineFixture fx, ITestOutputHelper o
         Assert.Contains("ignore", t);
     }
 
+    [ModelFact("qwen3.5-4b-q4km")]
+    public async Task Context_helps_split_sentences_without_being_translated_itself()
+    {
+        var cases = new (string[] Context, string Text, string MustNotContain)[]
+        {
+            (new[] { "And so, my fellow Americans.", "Ask not!" }, "what your country can do for you.", "amerikaner"),
+            (new[] { "My sister just joined the server." }, "She is really good at sniping.", "server"),
+            (new[] { "Go left, they are rotating to B." }, "No wait, they are coming back.", "links"),
+        };
+        foreach (var (context, text, forbidden) in cases)
+        {
+            var plain = await fx.Mt!.TranslateAsync(text, "en", "de", CancellationToken.None);
+            var withContext = await fx.Mt!.TranslateAsync(text, "en", "de", CancellationToken.None, context);
+            output.WriteLine($"{text}\n   ohne Kontext ({plain.Elapsed.TotalMilliseconds:0} ms): {plain.Text}\n   mit Kontext  ({withContext.Elapsed.TotalMilliseconds:0} ms): {withContext.Text}");
+            Assert.DoesNotContain(forbidden, withContext.Text.ToLowerInvariant());
+            Assert.True(withContext.Text.Length < text.Length * 3, "Context must not be translated along with the message.");
+        }
+    }
+
     [ModelFact("whisper-large-v3-turbo-q8", "qwen3.5-4b-q4km")]
     public async Task Full_chain_real_audio_to_translated_text()
     {
@@ -158,5 +178,76 @@ public sealed class EngineIntegrationTests(EngineFixture fx, ITestOutputHelper o
         }
         var all = string.Join(" ", lines).ToLowerInvariant();
         Assert.Contains("land", all);
+    }
+}
+
+/// <summary>Long-running use must not grow memory (managed or native). Runs only with installed models.</summary>
+[Collection("models")]
+public sealed class SoakTests(EngineFixture fx, ITestOutputHelper output) : IClassFixture<EngineFixture>
+{
+    private static long PrivateMb()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        using var p = Process.GetCurrentProcess();
+        p.Refresh();
+        return p.PrivateMemorySize64 / (1024 * 1024);
+    }
+
+    [ModelFact("whisper-large-v3-turbo-q8", "qwen3.5-4b-q4km")]
+    public async Task Memory_is_stable_over_hundreds_of_utterances()
+    {
+        var jfk = TestAudio.ReadWav16kMono(TestAudio.DataPath("jfk.wav"));
+        var sentences = new[] { "Watch out, two enemies behind the red container!", "Rotate to B, I will flank them.", "Can you hear me? My microphone was muted.", "Nice shot, hold this position." };
+
+        // Warm-up so caches and pools are populated before the baseline.
+        for (int i = 0; i < 10; i++)
+        {
+            await fx.Asr!.RecognizeAsync(jfk, "auto", CancellationToken.None);
+            await fx.Mt!.TranslateAsync(sentences[i % 4], "en", "de", CancellationToken.None);
+        }
+        long baseline = PrivateMb();
+        var sw = Stopwatch.StartNew();
+        for (int i = 0; i < 300; i++)
+        {
+            if (i % 2 == 0) await fx.Asr!.RecognizeAsync(jfk, "auto", CancellationToken.None);
+            await fx.Mt!.TranslateAsync(sentences[i % 4], "en", "de", CancellationToken.None, i % 3 == 0 ? new[] { sentences[(i + 1) % 4] } : null);
+        }
+        long after = PrivateMb();
+        output.WriteLine($"300 translations + 150 recognitions in {sw.Elapsed.TotalSeconds:0.0} s; private memory {baseline} MB → {after} MB ({after - baseline:+#;-#;0} MB)");
+        Assert.True(after - baseline < 150, $"Memory grew by {after - baseline} MB");
+    }
+}
+
+[Collection("models")]
+public sealed class MemoryProfileTests(ITestOutputHelper output)
+{
+    private static (long PrivateMb, long WorkingSetMb) Mem()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        using var p = Process.GetCurrentProcess();
+        p.Refresh();
+        return (p.PrivateMemorySize64 >> 20, p.WorkingSet64 >> 20);
+    }
+
+    [ModelFact("whisper-large-v3-turbo-q8", "qwen3.5-4b-q4km")]
+    public async Task Report_memory_per_component_and_trend()
+    {
+        if (Environment.GetEnvironmentVariable("VOICESYNCX_PROFILE") != "1") return; // diagnostic, opt-in
+        var backend = Environment.GetEnvironmentVariable("VOICESYNCX_TEST_BACKEND") == "cpu" ? ComputeBackend.Cpu : TranslationPipeline.ResolveBackend(ComputeBackend.Auto);
+        var asrInfo = ModelCatalog.Find(Environment.GetEnvironmentVariable("VOICESYNCX_TEST_ASR") ?? "whisper-large-v3-turbo-q8")!;
+        output.WriteLine($"start ({backend}): {Mem()}");
+        await using var asr = await WhisperRecognizer.LoadAsync(asrInfo.LocalPath, backend, 0);
+        output.WriteLine($"+{asrInfo.Id}: {Mem()}");
+        var mtInfo = ModelCatalog.Find(Environment.GetEnvironmentVariable("VOICESYNCX_TEST_MT") ?? "qwen3.5-4b-q4km")!;
+        using var mt = await LlmTranslator.LoadAsync(mtInfo.LocalPath, mtInfo.Template, backend, 0);
+        output.WriteLine($"+{mtInfo.Id}: {Mem()}");
+        for (int round = 1; round <= (backend == ComputeBackend.Cpu ? 1 : 4); round++)
+        {
+            for (int i = 0; i < (backend == ComputeBackend.Cpu ? 10 : 150); i++) await mt.TranslateAsync("Rotate to B, I will flank them.", "en", "de", CancellationToken.None);
+            output.WriteLine($"after round {round}: {Mem()}");
+        }
     }
 }

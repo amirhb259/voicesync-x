@@ -73,29 +73,32 @@ public sealed class LlmTranslator : IDisposable
             var lib = NativeApi.GetLoadedNativeLibrary(NativeLibraryName.LLama);
             string backendName = lib?.Metadata?.ToString() ?? (backend == ComputeBackend.Cpu ? "CPU" : "Vulkan");
             Log.Info($"Translation model loaded in {sw.ElapsedMilliseconds} ms ({Path.GetFileName(modelPath)}, {backendName})");
-            var translator = new LlmTranslator(weights, p, template, backendName);
+            LlmTranslator translator;
+            try { translator = new LlmTranslator(weights, p, template, backendName); }
+            catch { weights.Dispose(); throw; }
             // Warm-up: first inference compiles Vulkan pipelines; do it before the user needs it.
             try { await translator.TranslateAsync("Hello, can you hear me?", "en", "de", ct).ConfigureAwait(false); }
             catch (Exception ex) { Log.Warn($"Translator warm-up failed: {ex.Message}"); }
             return translator;
         }, ct);
 
-    public async Task<TranslationResult> TranslateAsync(string text, string sourceLanguage, string targetLanguage, CancellationToken ct)
+    public async Task<TranslationResult> TranslateAsync(string text, string sourceLanguage, string targetLanguage, CancellationToken ct, IReadOnlyList<string>? context = null)
     {
-        var prompt = TranslationPrompt.Build(_template, text, sourceLanguage, targetLanguage);
+        var prompt = TranslationPrompt.Build(_template, text, sourceLanguage, targetLanguage, context);
+        using var sampling = new DefaultSamplingPipeline
+        {
+            Temperature = 0.2f,
+            TopK = 20,
+            TopP = 0.9f,
+            MinP = 0.05f,
+            RepeatPenalty = 1.05f,
+            Seed = 42,
+        };
         var inference = new InferenceParams
         {
             MaxTokens = Math.Clamp(text.Length * 2 + 48, 64, 512),
             AntiPrompts = new[] { TranslationPrompt.EndOfTurn, "<|im_start|>" },
-            SamplingPipeline = new DefaultSamplingPipeline
-            {
-                Temperature = 0.2f,
-                TopK = 20,
-                TopP = 0.9f,
-                MinP = 0.05f,
-                RepeatPenalty = 1.05f,
-                Seed = 42,
-            },
+            SamplingPipeline = sampling,
         };
 
         await _lock.WaitAsync(ct).ConfigureAwait(false);

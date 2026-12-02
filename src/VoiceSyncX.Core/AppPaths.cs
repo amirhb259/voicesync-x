@@ -16,7 +16,7 @@ public static class AppPaths
 
     public static string ModelsDirectory => Path.Combine(LocalDataDirectory, "models");
 
-    public static string LogsDirectory => Path.Combine(LocalDataDirectory, "logs");
+    public static string LogsDirectory => Override("VOICESYNCX_LOG_DIR") ?? Path.Combine(LocalDataDirectory, "logs");
 
     public static string TranscriptsDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VoiceSync X", "Transcripts");

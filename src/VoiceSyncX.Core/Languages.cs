@@ -1,8 +1,9 @@
 namespace VoiceSyncX.Core;
 
-public sealed record Language(string Code, string EnglishName, string NativeName)
+/// <param name="EnglishName">Used in prompts (models follow English instructions most reliably).</param>
+/// <param name="Display">German name shown in the UI.</param>
+public sealed record Language(string Code, string EnglishName, string Display)
 {
-    public string Display => EnglishName == NativeName ? EnglishName : $"{NativeName} ({EnglishName})";
     public override string ToString() => Display;
 }
 
@@ -12,35 +13,35 @@ public static class Languages
     /// <summary>Languages offered as translation targets (well covered by the bundled LLM catalog).</summary>
     public static IReadOnlyList<Language> TranslationTargets { get; } = new Language[]
     {
-        new("en", "English", "English"),
+        new("en", "English", "Englisch"),
         new("de", "German", "Deutsch"),
-        new("fr", "French", "Français"),
-        new("es", "Spanish", "Español"),
-        new("it", "Italian", "Italiano"),
-        new("pt", "Portuguese", "Português"),
-        new("nl", "Dutch", "Nederlands"),
-        new("pl", "Polish", "Polski"),
-        new("cs", "Czech", "Čeština"),
-        new("sv", "Swedish", "Svenska"),
-        new("da", "Danish", "Dansk"),
-        new("no", "Norwegian", "Norsk"),
-        new("fi", "Finnish", "Suomi"),
-        new("ro", "Romanian", "Română"),
-        new("hu", "Hungarian", "Magyar"),
-        new("el", "Greek", "Ελληνικά"),
-        new("tr", "Turkish", "Türkçe"),
-        new("ru", "Russian", "Русский"),
-        new("uk", "Ukrainian", "Українська"),
-        new("ar", "Arabic", "العربية"),
-        new("fa", "Persian", "فارسی"),
-        new("he", "Hebrew", "עברית"),
-        new("hi", "Hindi", "हिन्दी"),
-        new("id", "Indonesian", "Bahasa Indonesia"),
-        new("vi", "Vietnamese", "Tiếng Việt"),
-        new("th", "Thai", "ไทย"),
-        new("zh", "Chinese", "中文"),
-        new("ja", "Japanese", "日本語"),
-        new("ko", "Korean", "한국어"),
+        new("fr", "French", "Französisch"),
+        new("es", "Spanish", "Spanisch"),
+        new("it", "Italian", "Italienisch"),
+        new("pt", "Portuguese", "Portugiesisch"),
+        new("nl", "Dutch", "Niederländisch"),
+        new("pl", "Polish", "Polnisch"),
+        new("cs", "Czech", "Tschechisch"),
+        new("sv", "Swedish", "Schwedisch"),
+        new("da", "Danish", "Dänisch"),
+        new("no", "Norwegian", "Norwegisch"),
+        new("fi", "Finnish", "Finnisch"),
+        new("ro", "Romanian", "Rumänisch"),
+        new("hu", "Hungarian", "Ungarisch"),
+        new("el", "Greek", "Griechisch"),
+        new("tr", "Turkish", "Türkisch"),
+        new("ru", "Russian", "Russisch"),
+        new("uk", "Ukrainian", "Ukrainisch"),
+        new("ar", "Arabic", "Arabisch"),
+        new("fa", "Persian", "Persisch"),
+        new("he", "Hebrew", "Hebräisch"),
+        new("hi", "Hindi", "Hindi"),
+        new("id", "Indonesian", "Indonesisch"),
+        new("vi", "Vietnamese", "Vietnamesisch"),
+        new("th", "Thai", "Thailändisch"),
+        new("zh", "Chinese", "Chinesisch"),
+        new("ja", "Japanese", "Japanisch"),
+        new("ko", "Korean", "Koreanisch"),
     };
 
     private static readonly Dictionary<string, string> WhisperNames = new(StringComparer.OrdinalIgnoreCase)
@@ -69,9 +70,28 @@ public static class Languages
 
     /// <summary>All languages Whisper can recognise, sorted by English name.</summary>
     public static IReadOnlyList<Language> SpokenLanguages { get; } = WhisperNames
-        .Select(kv => TranslationTargets.FirstOrDefault(t => t.Code == kv.Key) ?? new Language(kv.Key, kv.Value, kv.Value))
-        .OrderBy(l => l.EnglishName, StringComparer.Ordinal)
+        .Select(kv => TranslationTargets.FirstOrDefault(t => t.Code == kv.Key) ?? new Language(kv.Key, kv.Value, GermanName(kv.Key, kv.Value)))
+        .OrderBy(l => l.Display, StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("de-DE"), true))
         .ToArray();
+
+    /// <summary>German language name from the OS ICU data, falling back to the English name.</summary>
+    private static string GermanName(string code, string fallback)
+    {
+        var name = GermanFromIcu(code);
+        return string.IsNullOrWhiteSpace(name) || name.Equals(code, StringComparison.OrdinalIgnoreCase) ? fallback : name;
+    }
+
+    private static string? GermanFromIcu(string code)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            return new System.Globalization.CultureInfo(code).DisplayName;
+        }
+        catch { return null; }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
+    }
 
     public static bool IsTranslationTarget(string? code) =>
         code is not null && TranslationTargets.Any(t => t.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
@@ -80,7 +100,7 @@ public static class Languages
 
     public static string EnglishName(string? code)
     {
-        if (string.IsNullOrEmpty(code)) return "Unknown";
+        if (string.IsNullOrEmpty(code) || code == "auto") return "the original language";
         var t = TranslationTargets.FirstOrDefault(l => l.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         if (t is not null) return t.EnglishName;
         return WhisperNames.TryGetValue(code, out var name) ? name : code;

@@ -75,13 +75,13 @@ public static class AudioDevices
     /// session (e.g. Discord's voice child process); falls back to the root processes of that name,
     /// whose process tree is then included by process loopback.
     /// </summary>
-    public static IReadOnlyList<uint> ResolveCaptureTargets(string processName, IReadOnlyList<AudioAppInfo> audioApps)
+    public static (IReadOnlyList<uint> Pids, bool FromSessions) ResolveCaptureTargets(string processName, IReadOnlyList<AudioAppInfo> audioApps)
     {
         var withSession = audioApps
             .Where(a => a.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase))
             .Select(a => a.ProcessId)
             .ToList();
-        if (withSession.Count > 0) return withSession;
+        if (withSession.Count > 0) return (withSession, true);
 
         var procs = Process.GetProcessesByName(processName);
         try
@@ -93,7 +93,7 @@ public static class AudioDevices
                 uint parent = ProcessTree.GetParentProcessId((uint)p.Id);
                 if (!ids.Contains(parent)) roots.Add((uint)p.Id);
             }
-            return roots;
+            return (roots, false);
         }
         finally
         {

@@ -21,8 +21,6 @@ public sealed class InstallOptions
 /// <summary>Per-user installation (no administrator rights, no services, no drivers).</summary>
 public static class Installer
 {
-    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceSyncX";
-
     public static string? PayloadVersion
     {
         get
@@ -30,11 +28,19 @@ public static class Installer
             using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.version.txt");
             if (s is null) return null;
             using var r = new StreamReader(s);
-            return r.ReadToEnd().Trim();
+            var v = r.ReadToEnd().Trim();
+            return ManifestVersion.IsStrict(v) ? v : null;
         }
     }
 
     public static bool HasPayload => PayloadVersion is not null;
+
+    /// <summary>Always installs into a dedicated "VoiceSyncX" folder below the chosen location.</summary>
+    public static string NormalizeRoot(string folder)
+    {
+        var full = Path.GetFullPath(folder.Trim().Trim('"')).TrimEnd(Path.DirectorySeparatorChar);
+        return string.Equals(Path.GetFileName(full), "VoiceSyncX", StringComparison.OrdinalIgnoreCase) ? full : Path.Combine(full, "VoiceSyncX");
+    }
 
     public static string? InstalledVersion(string root)
     {
@@ -45,48 +51,35 @@ public static class Installer
     public static bool IsAppRunning(string root) =>
         Process.GetProcessesByName("VoiceSyncX.App").Any(p =>
         {
-            try { return p.MainModule?.FileName?.StartsWith(root, StringComparison.OrdinalIgnoreCase) == true; }
+            try { return p.MainModule?.FileName?.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) == true; }
             catch { return false; }
             finally { p.Dispose(); }
         });
 
-    public static void CloseRunningApp(string root)
-    {
-        foreach (var p in Process.GetProcessesByName("VoiceSyncX.App"))
-        {
-            try
-            {
-                if (p.MainModule?.FileName?.StartsWith(root, StringComparison.OrdinalIgnoreCase) == true)
-                {
-                    p.Kill(entireProcessTree: true);
-                    p.WaitForExit(5000);
-                }
-            }
-            catch { /* ignore */ }
-            finally { p.Dispose(); }
-        }
-    }
+    public static void CloseRunningApp(string root) => Uninstall.StopRunningApp(new InstallLayout(root));
 
     public static void Install(InstallOptions o, IProgress<(double Fraction, string Status)> progress)
     {
-        var version = PayloadVersion ?? throw new InvalidOperationException("This setup file contains no application payload.");
+        var version = PayloadVersion ?? throw new InvalidOperationException("Diese Setup-Datei enthält keine Anwendung.");
         var layout = new InstallLayout(o.Root);
+        if (!Uninstall.IsSafeInstallTarget(layout.Root))
+            throw new InvalidOperationException($"Der Ordner „{layout.Root}“ enthält bereits andere Dateien. Bitte einen leeren Ordner wählen.");
         Directory.CreateDirectory(layout.Root);
 
-        progress.Report((0.05, "Preparing…"));
+        progress.Report((0.05, "Vorbereitung …"));
         var tempZip = Path.Combine(Path.GetTempPath(), $"VoiceSyncX-{version}-{Guid.NewGuid():N}.zip");
         try
         {
             using (var src = Resource("payload.package.zip"))
             using (var dst = File.Create(tempZip))
             {
-                CopyWithProgress(src, dst, f => progress.Report((0.05 + f * 0.35, "Unpacking…")));
+                CopyWithProgress(src, dst, f => progress.Report((0.05 + f * 0.35, "Entpacken …")));
             }
 
-            progress.Report((0.45, "Installing application files…"));
+            progress.Report((0.45, "Programmdateien werden installiert …"));
             new UpdateInstaller(layout).InstallInitial(tempZip, version);
 
-            progress.Report((0.85, "Installing launcher…"));
+            progress.Report((0.85, "Startprogramm wird installiert …"));
             using (var src = Resource("payload.launcher.exe"))
             using (var dst = File.Create(layout.LauncherPath + ".new"))
             {
@@ -99,30 +92,28 @@ public static class Installer
             try { File.Delete(tempZip); } catch { }
         }
 
-        progress.Report((0.92, "Creating shortcuts…"));
-        var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        if (o.StartMenuShortcut) Shortcut.Create(Path.Combine(programs, "VoiceSync X.lnk"), layout.LauncherPath, layout.Root, "Real-time voice translator");
-        if (o.DesktopShortcut) Shortcut.Create(Path.Combine(desktop, "VoiceSync X.lnk"), layout.LauncherPath, layout.Root, "Real-time voice translator");
-        else if (File.Exists(Path.Combine(desktop, "VoiceSync X.lnk"))) File.Delete(Path.Combine(desktop, "VoiceSync X.lnk"));
+        progress.Report((0.92, "Verknüpfungen werden erstellt …"));
+        if (o.StartMenuShortcut) Shortcut.Create(Uninstall.StartMenuShortcut, layout.LauncherPath, layout.Root, "Echtzeit-Sprachübersetzer");
+        if (o.DesktopShortcut) Shortcut.Create(Uninstall.DesktopShortcut, layout.LauncherPath, layout.Root, "Echtzeit-Sprachübersetzer");
+        else if (File.Exists(Uninstall.DesktopShortcut)) File.Delete(Uninstall.DesktopShortcut);
 
-        progress.Report((0.96, "Registering uninstaller…"));
+        progress.Report((0.96, "Deinstallation wird registriert …"));
         RegisterUninstall(layout, version);
-        progress.Report((1.0, "Done"));
+        progress.Report((1.0, "Fertig"));
     }
 
     public static void Launch(string root)
     {
         var layout = new InstallLayout(root);
-        Process.Start(new ProcessStartInfo(layout.LauncherPath) { UseShellExecute = false, WorkingDirectory = layout.Root });
+        Process.Start(new ProcessStartInfo(layout.LauncherPath) { UseShellExecute = false, WorkingDirectory = layout.Root })?.Dispose();
     }
 
     private static void RegisterUninstall(InstallLayout layout, string version)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(UninstallKey);
+        using var key = Registry.CurrentUser.CreateSubKey(Uninstall.UninstallKey);
         key.SetValue("DisplayName", "VoiceSync X");
         key.SetValue("DisplayVersion", version);
-        key.SetValue("Publisher", "VoiceSync X contributors");
+        key.SetValue("Publisher", "VoiceSync X Mitwirkende");
         key.SetValue("DisplayIcon", layout.LauncherPath);
         key.SetValue("InstallLocation", layout.Root);
         key.SetValue("UninstallString", $"\"{layout.LauncherPath}\" --uninstall");
@@ -137,7 +128,7 @@ public static class Installer
     }
 
     private static Stream Resource(string name) =>
-        Assembly.GetExecutingAssembly().GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing payload resource {name}.");
+        Assembly.GetExecutingAssembly().GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Bestandteil fehlt: {name}.");
 
     private static void CopyWithProgress(Stream src, Stream dst, Action<double> report)
     {
@@ -186,11 +177,17 @@ internal static class Shortcut
     {
         Directory.CreateDirectory(Path.GetDirectoryName(lnkPath)!);
         var link = (IShellLinkW)new ShellLink();
-        link.SetPath(target);
-        link.SetWorkingDirectory(workingDir);
-        link.SetDescription(description);
-        link.SetIconLocation(target, 0);
-        ((IPersistFile)link).Save(lnkPath, true);
-        Marshal.FinalReleaseComObject(link);
+        try
+        {
+            link.SetPath(target);
+            link.SetWorkingDirectory(workingDir);
+            link.SetDescription(description);
+            link.SetIconLocation(target, 0);
+            ((IPersistFile)link).Save(lnkPath, true);
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(link);
+        }
     }
 }

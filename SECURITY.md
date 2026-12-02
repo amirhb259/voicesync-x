@@ -1,24 +1,31 @@
-# Security policy
+# Sicherheitsrichtlinie
 
-## Reporting a vulnerability
+## Schwachstellen melden
 
-Please report vulnerabilities privately through
-[GitHub Security Advisories](https://github.com/amirhb259/voicesync-x/security/advisories/new)
-rather than a public issue. You will get a response within 7 days.
+Bitte melden Sie Sicherheitslücken **vertraulich** über
+[GitHub Security Advisories](https://github.com/amirhb259/voicesync-x/security/advisories/new) –
+nicht als öffentliches Issue. Sie erhalten innerhalb von 7 Tagen eine Rückmeldung.
 
-## Design
+## Unterstützte Versionen
 
-- Runs entirely as the current user; never requests administrator rights.
-- No network services are opened. Outbound connections only to Hugging Face (model downloads the
-  user starts) and GitHub Releases (update checks, can be disabled).
-- Model files are pinned by SHA-256 and size; mismatching files are deleted, never loaded.
-- Updates: ECDSA P-256 signed manifest → SHA-256/size-checked package → zip-slip-safe extraction
-  → side-by-side install → health-checked start with automatic rollback. Details in
-  [docs/UPDATES.md](docs/UPDATES.md).
-- The overlay never injects into or reads from other processes.
-- Recognised speech is treated as untrusted input to the translation model (control tokens are
-  stripped before prompting).
+Sicherheitskorrekturen gibt es nur für die jeweils neueste Version.
 
-## Supported versions
+## Sicherheitskonzept
 
-Only the latest release receives fixes.
+- Läuft ausschließlich mit den Rechten des angemeldeten Benutzers; fordert nie Administratorrechte an.
+- Öffnet keine Netzwerkdienste. Ausgehende Verbindungen nur zu Hugging Face (Modell-Downloads, vom
+  Nutzer ausgelöst) und GitHub (Update-Prüfung, abschaltbar).
+- Modelldateien sind über SHA-256 und Größe festgelegt; abweichende Dateien werden gelöscht und nie geladen.
+- Updates: signiertes Manifest (ECDSA P-256) → Paket mit geprüfter SHA-256-Prüfsumme und Größe →
+  Entpacken mit Zip-Slip-Schutz → Installation neben der alten Version → überwachter Start mit
+  automatischer Wiederherstellung. Versionsnummern sind streng geprüft (nur `Zahl.Zahl.Zahl`),
+  damit kein Pfad außerhalb des Installationsordners entstehen kann.
+- Der Signaturschlüssel liegt nur als GitHub-Secret vor und ist im Release-Workflow ausschließlich
+  einem einzigen Signierschritt zugänglich, in dem kein Fremdcode läuft. GitHub Actions sind auf
+  Commit-SHAs festgelegt; NuGet-Pakete auf Lockfiles.
+- Die Deinstallation entfernt nur eigene Dateien; der Installationsordner wird nur gelöscht, wenn er danach leer ist.
+- Das Overlay greift nie in andere Prozesse ein.
+- Erkannte Sprache gilt als nicht vertrauenswürdige Eingabe für das Übersetzungsmodell
+  (Steuerzeichen werden entfernt; getestet gegen eingeschleuste Anweisungen).
+
+Der vollständige Prüfbericht mit allen Befunden und Korrekturen: [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).

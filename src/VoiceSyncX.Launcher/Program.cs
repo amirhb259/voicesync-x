@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 using VoiceSyncX.Update;
 
 namespace VoiceSyncX.Launcher;
@@ -8,7 +7,7 @@ namespace VoiceSyncX.Launcher;
 /// <summary>
 /// VoiceSyncX.exe in the install root: the Start-menu target. Starts the current version,
 /// supervises the first start of a freshly installed update and rolls back automatically if it
-/// crashes, and implements uninstall.
+/// crashes, and hands uninstalls to the app's uninstall window.
 /// </summary>
 internal static class Program
 {
@@ -35,8 +34,11 @@ internal static class Program
                 case "--quiet":
                     quiet = true;
                     break;
-                default:
+                case "--minimized":
                     passThrough.Add(args[i]);
+                    break;
+                default:
+                    // Unknown arguments are not forwarded to the app.
                     break;
             }
         }
@@ -44,12 +46,12 @@ internal static class Program
         try
         {
             if (waitPid is { } p) WaitForExit(p);
-            if (uninstall) return Uninstaller.Run(layout, quiet);
+            if (uninstall) return quiet ? QuietUninstall(layout) : InteractiveUninstall(layout);
             return Launch(layout, passThrough);
         }
         catch (Exception ex)
         {
-            Native.Message($"VoiceSync X could not start:\n\n{ex.Message}", error: true);
+            Native.Message($"VoiceSync X konnte nicht gestartet werden.\n\n{ex.Message}", error: true);
             return 1;
         }
     }
@@ -63,17 +65,17 @@ internal static class Program
         switch (plan.Action)
         {
             case LaunchAction.Broken:
-                Native.Message(plan.Reason ?? "VoiceSync X is not installed correctly. Please reinstall it.", error: true);
+                Native.Message("VoiceSync X ist nicht vollständig installiert. Bitte das Installationsprogramm erneut ausführen.", error: true);
                 return 2;
 
             case LaunchAction.RollbackThenLaunch:
-                installer.Rollback(plan.Reason ?? "Startup failure", markBad: true);
-                Start(layout, plan.Version!, args);
+                installer.Rollback(plan.Reason ?? "Startfehler", markBad: true);
+                Start(layout, plan.Version!, args).Dispose();
                 return 0;
 
             case LaunchAction.Launch:
-                if (state.Pending?.Version == plan.Version) installer.ConfirmHealthy(plan.Version!);
-                Start(layout, plan.Version!, args);
+                if (state.Pending?.Version == plan.Version) TryConfirm(installer, plan.Version!);
+                Start(layout, plan.Version!, args).Dispose();
                 return 0;
 
             case LaunchAction.LaunchAndVerify:
@@ -95,41 +97,47 @@ internal static class Program
         {
             if (layout.IsHealthy(version))
             {
-                installer.ConfirmHealthy(version);
+                TryConfirm(installer, version);
                 return 0;
             }
-            if (process.WaitForExit(250))
-            {
-                if (layout.IsHealthy(version))
-                {
-                    installer.ConfirmHealthy(version);
-                    return 0;
-                }
-                if (process.ExitCode == 0)
-                {
-                    // Clean exit before becoming healthy (e.g. user closed it, or handed off to an
-                    // already-running instance): not a failure; undo the attempt.
-                    var s = layout.LoadState();
-                    if (s.Pending is { Version: var v } pending && v == version) pending.Attempts = Math.Max(0, pending.Attempts - 1);
-                    layout.SaveState(s);
-                    return 0;
-                }
+            if (!process.WaitForExit(250)) continue;
 
-                string reason = $"Version {version} exited with code 0x{process.ExitCode:X8} during startup.";
-                if (installer.Rollback(reason, markBad: true))
-                {
-                    var restored = layout.LoadState().Current!;
-                    Start(layout, restored, args).Dispose();
-                }
-                else
-                {
-                    Native.Message($"{reason}\n\nNo previous version is available to roll back to. Please reinstall VoiceSync X.", error: true);
-                }
-                return 3;
+            if (layout.IsHealthy(version))
+            {
+                TryConfirm(installer, version);
+                return 0;
             }
+            if (process.ExitCode == 0)
+            {
+                // Clean exit before becoming healthy (closed by the user, or handed over to an
+                // already running instance): not a failure, undo the attempt.
+                var s = layout.LoadState();
+                if (s.Pending is { } pending && pending.Version == version) pending.Attempts = Math.Max(0, pending.Attempts - 1);
+                layout.SaveState(s);
+                return 0;
+            }
+
+            string reason = $"Version {version} wurde beim Start mit Fehlercode 0x{process.ExitCode:X8} beendet.";
+            if (installer.Rollback(reason, markBad: true))
+            {
+                Start(layout, layout.LoadState().Current!, args).Dispose();
+            }
+            else
+            {
+                Native.Message($"{reason}\n\nEs ist keine vorherige Version vorhanden. Bitte VoiceSync X neu installieren.", error: true);
+            }
+            return 3;
         }
-        // Still running but never reported healthy: leave it pending; the next start re-evaluates.
+        // Still running but never reported healthy: leave it pending; the next start decides.
         return 0;
+    }
+
+    /// <summary>The app may confirm at the same moment; a failed write here must not look like a start failure.</summary>
+    private static void TryConfirm(UpdateInstaller installer, string version)
+    {
+        try { installer.ConfirmHealthy(version); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static Process Start(InstallLayout layout, string version, List<string> args)
@@ -140,7 +148,42 @@ internal static class Program
             WorkingDirectory = layout.AppDirectory(version),
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        return Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null.");
+        return Process.Start(psi) ?? throw new InvalidOperationException("Der Prozess konnte nicht gestartet werden.");
+    }
+
+    /// <summary>Opens the branded uninstall window of the installed app; falls back to simple dialogs.</summary>
+    private static int InteractiveUninstall(InstallLayout layout)
+    {
+        var state = layout.LoadState();
+        if (state.Current is { } v && File.Exists(layout.AppExe(v)))
+        {
+            Uninstall.StopRunningApp(layout);
+            var psi = new ProcessStartInfo(layout.AppExe(v)) { UseShellExecute = false, WorkingDirectory = layout.AppDirectory(v) };
+            psi.ArgumentList.Add("--uninstall");
+            Process.Start(psi)?.Dispose();
+            return 0;
+        }
+
+        if (!Native.Confirm("VoiceSync X deinstallieren?\n\nDie Anwendung wird von diesem PC entfernt.")) return 0;
+        bool removeData = Native.Confirm("Heruntergeladene Modelle und Einstellungen ebenfalls löschen?\n\n„Nein“ behält sie für eine spätere Neuinstallation.");
+        Run(layout, removeData);
+        Native.Message("VoiceSync X wurde entfernt.", error: false);
+        return 0;
+    }
+
+    private static int QuietUninstall(InstallLayout layout)
+    {
+        Run(layout, removeData: false);
+        return 0;
+    }
+
+    private static void Run(InstallLayout layout, bool removeData)
+    {
+        Uninstall.StopRunningApp(layout);
+        Uninstall.RemoveRegistrationAndShortcuts();
+        Uninstall.RemoveInstalledFiles(layout, keepDirectory: null);
+        if (removeData) Uninstall.RemoveUserData();
+        Uninstall.ScheduleFinalCleanup(layout, ownAppDirectory: null); // removes this launcher and an empty root
     }
 
     private static void WaitForExit(int pid)
@@ -148,79 +191,12 @@ internal static class Program
         try
         {
             using var p = Process.GetProcessById(pid);
-            p.WaitForExit(20_000);
+            p.WaitForExit(30_000);
         }
         catch (ArgumentException)
         {
             // already gone
         }
-    }
-}
-
-internal static class Uninstaller
-{
-    public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VoiceSyncX";
-
-    public static int Run(InstallLayout layout, bool quiet)
-    {
-        if (!quiet && !Native.Confirm("Uninstall VoiceSync X?\n\nThe application will be removed from this PC.")) return 0;
-        bool removeData = !quiet && Native.Confirm("Also delete downloaded models (several GB) and your settings?\n\nChoose No to keep them for a later reinstall.");
-
-        foreach (var p in Process.GetProcessesByName("VoiceSyncX.App"))
-        {
-            try
-            {
-                var path = p.MainModule?.FileName;
-                if (path is not null && path.StartsWith(layout.Root, StringComparison.OrdinalIgnoreCase))
-                {
-                    p.Kill(entireProcessTree: true);
-                    p.WaitForExit(5000);
-                }
-            }
-            catch { /* access denied / exited */ }
-            finally { p.Dispose(); }
-        }
-
-        TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "VoiceSync X.lnk"));
-        TryDelete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "VoiceSync X.lnk"));
-        try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false); } catch { }
-        try
-        {
-            using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            run?.DeleteValue("VoiceSyncX", throwOnMissingValue: false);
-        }
-        catch { }
-
-        if (removeData)
-        {
-            TryDeleteDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoiceSyncX"));
-            TryDeleteDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VoiceSyncX"));
-        }
-
-        // This executable lives inside the folder being removed: delete everything else now and
-        // let a detached cmd remove the rest once we have exited.
-        foreach (var dir in Directory.EnumerateDirectories(layout.Root)) TryDeleteDir(dir);
-        foreach (var file in Directory.EnumerateFiles(layout.Root))
-            if (!file.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) TryDelete(file);
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{layout.Root}\"")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            WorkingDirectory = Path.GetTempPath(),
-        });
-
-        if (!quiet) Native.Message("VoiceSync X has been uninstalled.", error: false);
-        return 0;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
-    }
-
-    private static void TryDeleteDir(string path)
-    {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { }
     }
 }
 

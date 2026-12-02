@@ -18,6 +18,7 @@ public sealed class UpdateClient
     private readonly HttpClient _http;
     private readonly Uri _feed;
     private readonly IReadOnlyList<string> _trustedKeys;
+    private readonly SemaphoreSlim _downloadGate = new(1, 1);
 
     public UpdateClient(HttpClient http, Uri? feed = null, IReadOnlyList<string>? trustedKeys = null)
     {
@@ -39,30 +40,35 @@ public sealed class UpdateClient
     /// <summary>Returns the verified manifest, or throws <see cref="UpdateVerificationException"/>.</summary>
     public async Task<UpdateCheckResult> CheckAsync(Version currentVersion, CancellationToken ct)
     {
-        if (_trustedKeys.Count == 0) throw new UpdateVerificationException("This build has no update signing key; updates are disabled.");
+        if (_trustedKeys.Count == 0) throw new UpdateVerificationException("Diese Version enthält keinen Update-Schlüssel; Updates sind deaktiviert.");
 
         var manifestBytes = await GetBytesAsync(new Uri(_feed, "manifest.json"), 1 << 20, ct).ConfigureAwait(false);
         var sigBytes = await GetBytesAsync(new Uri(_feed, "manifest.json.sig"), 64 << 10, ct).ConfigureAwait(false);
 
         SignatureFile sig;
         try { sig = SignatureFile.Parse(sigBytes); }
-        catch (Exception ex) { throw new UpdateVerificationException($"Unreadable update signature: {ex.Message}"); }
+        catch (Exception ex) { throw new UpdateVerificationException("Die Update-Signatur ist nicht lesbar."); }
 
         if (!ManifestSigner.Verify(manifestBytes, sig, _trustedKeys))
-            throw new UpdateVerificationException("Update manifest signature is invalid. The update was rejected.");
+            throw new UpdateVerificationException("Die Signatur des Updates ist ungültig. Das Update wurde abgelehnt.");
 
         UpdateManifest manifest;
         try { manifest = UpdateManifest.Parse(manifestBytes); }
-        catch (Exception ex) { throw new UpdateVerificationException($"Invalid update manifest: {ex.Message}"); }
+        catch (Exception ex) { throw new UpdateVerificationException("Die Update-Informationen sind ungültig."); }
 
-        if (manifest.Product != "VoiceSyncX") throw new UpdateVerificationException("Manifest is for a different product.");
+        if (manifest.Product != "VoiceSyncX") throw new UpdateVerificationException("Das Update gehört zu einem anderen Produkt.");
         // HTTPS is mandatory. Plain HTTP is accepted only for a loopback feed serving loopback
         // packages (local release testing); the signature + hash still apply in that case.
         if (!Uri.TryCreate(manifest.Package.Url, UriKind.Absolute, out var pkgUrl) ||
             !(pkgUrl.Scheme == Uri.UriSchemeHttps || (pkgUrl.IsLoopback && _feed.IsLoopback)))
-            throw new UpdateVerificationException("Package URL must be HTTPS.");
+            throw new UpdateVerificationException("Das Update-Paket muss über HTTPS geladen werden.");
         if (manifest.Package.Sha256.Length != 64 || manifest.Package.Size <= 0)
-            throw new UpdateVerificationException("Manifest has no valid package hash.");
+            throw new UpdateVerificationException("Das Update enthält keine gültige Prüfsumme.");
+
+        if (!ManifestVersion.IsStrict(manifest.Version))
+            throw new UpdateVerificationException("Die Versionsnummer des Updates ist ungültig.");
+        if (Environment.OSVersion.Version.Build < manifest.MinimumWindowsBuild)
+            throw new UpdateVerificationException($"Dieses Update benötigt Windows-Build {manifest.MinimumWindowsBuild} oder neuer.");
 
         bool newer = manifest.ParsedVersion > currentVersion;
         return new UpdateCheckResult(manifest, newer);
@@ -72,9 +78,30 @@ public sealed class UpdateClient
     public async Task<string> DownloadPackageAsync(UpdateManifest manifest, string directory, IProgress<double>? progress, CancellationToken ct)
     {
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, $"VoiceSyncX-{manifest.Version}.zip");
+        var path = Path.Combine(directory, $"VoiceSyncX-{ManifestVersion.RequireStrict(manifest.Version)}.zip");
         var part = path + ".part";
 
+        await _downloadGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await DownloadToAsync(manifest, part, progress, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            try { File.Delete(part); } catch { /* never leave an unverified package behind */ }
+            throw;
+        }
+        finally
+        {
+            _downloadGate.Release();
+        }
+
+        File.Move(part, path, overwrite: true);
+        return path;
+    }
+
+    private async Task DownloadToAsync(UpdateManifest manifest, string part, IProgress<double>? progress, CancellationToken ct)
+    {
         using (var response = await _http.GetAsync(manifest.Package.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
         {
             response.EnsureSuccessStatusCode();
@@ -87,28 +114,25 @@ public sealed class UpdateClient
             while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
                 total += read;
-                if (total > manifest.Package.Size) throw new UpdateVerificationException("Package is larger than the signed size.");
+                if (total > manifest.Package.Size) throw new UpdateVerificationException("Das Update-Paket ist größer als signiert.");
                 sha.AppendData(buffer, 0, read);
                 await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 progress?.Report((double)total / manifest.Package.Size);
             }
-            if (total != manifest.Package.Size) throw new UpdateVerificationException($"Package size mismatch ({total} ≠ {manifest.Package.Size}).");
+            if (total != manifest.Package.Size) throw new UpdateVerificationException("Die Größe des Update-Pakets stimmt nicht mit der Signatur überein.");
             var hash = Convert.ToHexStringLower(sha.GetHashAndReset());
             if (!hash.Equals(manifest.Package.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateVerificationException("Package SHA-256 does not match the signed manifest.");
+                throw new UpdateVerificationException("Die Prüfsumme des Update-Pakets stimmt nicht mit der Signatur überein.");
         }
-
-        File.Move(part, path, overwrite: true);
-        return path;
     }
 
     private async Task<byte[]> GetBytesAsync(Uri url, int maxBytes, CancellationToken ct)
     {
         using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > maxBytes) throw new UpdateVerificationException("Update metadata is too large.");
+        if (response.Content.Headers.ContentLength > maxBytes) throw new UpdateVerificationException("Die Update-Informationen sind unerwartet groß.");
         var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-        if (bytes.Length > maxBytes) throw new UpdateVerificationException("Update metadata is too large.");
+        if (bytes.Length > maxBytes) throw new UpdateVerificationException("Die Update-Informationen sind unerwartet groß.");
         return bytes;
     }
 }

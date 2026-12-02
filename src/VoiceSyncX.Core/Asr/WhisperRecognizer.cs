@@ -71,7 +71,10 @@ public sealed class WhisperRecognizer : IAsyncDisposable
             });
 
             int threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
-            var processor = factory.CreateBuilder()
+            WhisperProcessor processor;
+            try
+            {
+            processor = factory.CreateBuilder()
                 .WithLanguage("auto")
                 .WithThreads(threads)
                 .WithNoContext()          // each utterance is independent: no hallucinated carry-over
@@ -84,6 +87,12 @@ public sealed class WhisperRecognizer : IAsyncDisposable
                 .WithProbabilities()
                 .WithAudioContextSize(AudioContextFor(maxUtteranceMs))
                 .Build();
+            }
+            catch
+            {
+                factory.Dispose();
+                throw;
+            }
 
             var runtime = RuntimeOptions.LoadedLibrary?.ToString() ?? "unknown";
             Log.Info($"Whisper model loaded in {sw.ElapsedMilliseconds} ms ({Path.GetFileName(modelPath)}, runtime {runtime})");

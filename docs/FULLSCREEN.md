@@ -1,52 +1,53 @@
-# Fullscreen games: what works, what does not, and why
+# Vollbild-Spiele: was funktioniert, was nicht, und warum
 
-## Summary
+## Übersicht
 
-| Game presentation mode | Subtitles visible? | How |
+| Darstellungsmodus des Spiels | Untertitel sichtbar? | Wie |
 |---|---|---|
-| Windowed | Yes | Top-most layered window, composed by DWM |
-| Borderless / "windowed fullscreen" | Yes | Same — DWM still composes the desktop |
-| DX11/DX12 "exclusive" with Windows fullscreen optimizations (default on Win10/11) | Yes in most games | Windows runs these as flip-model borderless internally |
-| True exclusive fullscreen (D3D9 exclusive, FSO disabled, some Vulkan/OpenGL titles) | No — app shows a warning | Requires injection (rejected, see below) |
+| Fenster | Ja | Fenster im Vordergrund, vom Desktop-Fenstermanager (DWM) zusammengesetzt |
+| Randlos / „Fenster-Vollbild“ | Ja | Wie oben – DWM setzt den Desktop weiterhin zusammen |
+| DX11/DX12 „exklusiv“ mit Windows-Vollbildoptimierungen (Standard unter Windows 10/11) | In den meisten Spielen ja | Windows betreibt diese intern als randlose Flip-Model-Fenster |
+| Echtes exklusives Vollbild (D3D9 exklusiv, Vollbildoptimierung aus, manche Vulkan/OpenGL-Titel) | Nein – die App zeigt einen Hinweis | Erfordert Injektion (abgelehnt, siehe unten) |
 
-## How the overlay works
+## So funktioniert das Overlay
 
-`OverlayWindow` is a normal Win32 top-level window created by WPF with:
+`OverlayWindow` ist ein normales Windows-Fenster mit:
 
-- `WS_EX_LAYERED` (per-pixel transparency), `WS_EX_TRANSPARENT` (mouse clicks pass through),
-  `WS_EX_NOACTIVATE` (never takes focus from the game), `WS_EX_TOOLWINDOW` (no taskbar/Alt-Tab entry);
-- `HWND_TOPMOST`, re-asserted every 1.5 s while text is visible (some games re-order windows);
-- fully **hidden** (not just transparent) when there is no text, so DWM can return the game to
-  independent-flip presentation — a visible overlapping window forces composition, which costs
-  at most one frame of latency while subtitles are on screen;
-- optional `WDA_EXCLUDEFROMCAPTURE` so the overlay does not appear in streams or recordings.
+- `WS_EX_LAYERED` (Transparenz je Pixel), `WS_EX_TRANSPARENT` (Mausklicks gehen hindurch),
+  `WS_EX_NOACTIVATE` (nimmt dem Spiel nie den Fokus), `WS_EX_TOOLWINDOW` (kein Eintrag in Taskleiste/Alt-Tab);
+- `HWND_TOPMOST`, alle 1,5 s erneut gesetzt, solange Text sichtbar ist;
+- **vollständig ausgeblendet** (nicht nur transparent), wenn kein Text angezeigt wird – so kann das
+  Spiel wieder direkt ohne Zusammensetzung dargestellt werden; ein sichtbares Fenster darüber kostet
+  höchstens ein Bild Latenz, solange Untertitel sichtbar sind;
+- optional `WDA_EXCLUDEFROMCAPTURE`, damit die Untertitel nicht in Streams oder Aufnahmen erscheinen.
 
-Nothing touches the game process: no DLL injection, no `SetWindowsHookEx`, no reading or writing
-of game memory, no graphics API hooks. This is the same category of window as a sticky-note or
-the Windows volume flyout, so anti-cheat systems (Easy Anti-Cheat, BattlEye, Vanguard, VAC,
-FACEIT) have nothing to flag.
+Es gibt keinen Eingriff in den Spielprozess: keine DLL-Injektion, kein `SetWindowsHookEx`, kein
+Lesen oder Schreiben von Spielspeicher, keine Hooks in Grafikschnittstellen. Es ist dieselbe Art
+Fenster wie eine Notiz oder die Lautstärkeanzeige von Windows – Anti-Cheat-Systeme (Easy
+Anti-Cheat, BattlEye, Vanguard, VAC, FACEIT) haben nichts zu beanstanden.
 
-## Investigation: drawing over true exclusive fullscreen
+## Untersuchung: Anzeige über echtem exklusivem Vollbild
 
-In exclusive mode the game owns the display's scan-out and DWM does not compose other windows, so
-no top-level window can appear above it. The options evaluated:
+Im exklusiven Modus gehört dem Spiel die Bildausgabe; der Fenstermanager setzt keine anderen
+Fenster darüber. Geprüfte Wege:
 
-1. **Inject into the game and hook `Present`/`vkQueuePresentKHR`** — what Steam, Discord, RTSS and
-   GPU-vendor overlays do. Rejected: kernel anti-cheats block or flag unsigned injected modules, and
-   it would put users' accounts at risk. VoiceSync X will never do this.
-2. **Xbox Game Bar widget** — Game Bar can show widgets over many games, but its widgets require an
-   MSIX-packaged UWP companion app and still do not render over true exclusive mode. Possible
-   future addition for FSO games; it brings no gain for exclusive mode.
-3. **Windows fullscreen optimizations (FSO)** — Windows 10/11 automatically run most DX11/DX12
-   "exclusive fullscreen" games as flip-model borderless windows. The overlay works there without
-   any action. Users who disabled FSO in a game's compatibility settings can re-enable it.
-4. **Second monitor** — the Overlay tab lets you place subtitles on any display, which works with
-   every presentation mode.
+1. **In das Spiel injizieren und `Present`/`vkQueuePresentKHR` abfangen** – so arbeiten die
+   Overlays von Steam, Discord, RTSS und Grafiktreibern. Abgelehnt: Kernel-Anti-Cheats blockieren
+   oder melden fremde Module; Konten der Nutzer wären gefährdet. VoiceSync X wird das nie tun.
+2. **Xbox Game Bar Widget** – benötigt eine als MSIX verpackte UWP-Begleit-App und erscheint
+   ebenfalls nicht über echtem exklusivem Vollbild. Kein Gewinn für diesen Fall.
+3. **Windows-Vollbildoptimierungen** – Windows 10/11 betreiben die meisten DX11/DX12-Spiele im
+   „exklusiven Vollbild“ automatisch als randlose Fenster. Das Overlay funktioniert dort ohne Zutun.
+   Wer die Optimierung in den Kompatibilitätseinstellungen eines Spiels abgeschaltet hat, kann sie
+   wieder einschalten.
+4. **Zweiter Bildschirm** – im Reiter „Untertitel“ lässt sich jeder Bildschirm wählen; das funktioniert
+   mit jedem Darstellungsmodus.
 
-**Decision:** support 3 and 4, detect true exclusive mode and tell the user. Detection uses
-`SHQueryUserNotificationState() == QUNS_RUNNING_D3D_FULL_SCREEN` (a documented shell API that only
-reads the session's notification state) and shows an in-app banner plus a tray notification.
+**Entscheidung:** 3 und 4 unterstützen, echtes exklusives Vollbild erkennen und darauf hinweisen.
+Die Erkennung nutzt `SHQueryUserNotificationState() == QUNS_RUNNING_D3D_FULL_SCREEN` (eine
+dokumentierte Shell-Funktion, die nur den Benachrichtigungszustand liest) und zeigt einen Hinweis
+im Programm und im Infobereich.
 
-**Testing status:** the overlay was verified over windowed and borderless content on Windows 11.
-The detection call is implemented as documented; it has not yet been checked against a game
-running in true exclusive mode, because none was available on the test machine. Reports are welcome.
+**Teststand:** Das Overlay wurde über Fenster- und randlosen Inhalten unter Windows 11 geprüft. Die
+Erkennung ist wie dokumentiert umgesetzt, wurde aber noch nicht mit einem Spiel im echten
+exklusiven Vollbild getestet. Rückmeldungen sind willkommen.

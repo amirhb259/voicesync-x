@@ -60,14 +60,14 @@ public sealed class WasapiAudioSource : IDisposable
             .WithBufferLength(60)
             .Build();
         await Task.CompletedTask;
-        return new WasapiAudioSource(recorder, AudioSourceKind.SystemLoopback, $"System audio ({device.FriendlyName})", 0);
+        return new WasapiAudioSource(recorder, AudioSourceKind.SystemLoopback, $"Systemton ({device.FriendlyName})", 0);
     }
 
     /// <summary>Captures only the audio rendered by <paramref name="processId"/> and its child processes.</summary>
     public static async Task<WasapiAudioSource> CreateProcessLoopbackAsync(uint processId, string displayName)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
-            throw new PlatformNotSupportedException("Per-application capture needs Windows 10 version 2004 or newer.");
+            throw new PlatformNotSupportedException("Die Aufnahme einzelner Apps erfordert Windows 10 Version 2004 oder neuer.");
 
         // Process loopback has no mix format, so a format must be requested explicitly;
         // the audio engine converts to it.
@@ -89,7 +89,7 @@ public sealed class WasapiAudioSource : IDisposable
                 last = ex;
             }
         }
-        throw new InvalidOperationException($"Could not capture audio of '{displayName}' (PID {processId}).", last);
+        throw new InvalidOperationException($"Der Ton von „{displayName}“ (PID {processId}) kann nicht aufgenommen werden.", last);
     }
 
     public static WasapiAudioSource CreateMicrophone(string? captureDeviceId)
@@ -103,7 +103,7 @@ public sealed class WasapiAudioSource : IDisposable
             .WithSharedMode()
             .WithBufferLength(60)
             .Build();
-        return new WasapiAudioSource(recorder, AudioSourceKind.Microphone, $"Microphone ({device.FriendlyName})", 0);
+        return new WasapiAudioSource(recorder, AudioSourceKind.Microphone, $"Mikrofon ({device.FriendlyName})", 0);
     }
 
     public void Start() => _recorder.StartRecording();

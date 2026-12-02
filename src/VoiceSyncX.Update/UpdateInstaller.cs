@@ -15,7 +15,7 @@ public sealed class UpdateInstaller
     /// </summary>
     public void Install(string packageZip, string version)
     {
-        ManifestVersion.Parse(version); // validates the folder name
+        ManifestVersion.RequireStrict(version); // becomes a folder name: digits and dots only
         var target = _layout.AppDirectory(version);
         var staging = target + ".staging";
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
@@ -29,7 +29,7 @@ public sealed class UpdateInstaller
                 var dest = Path.GetFullPath(Path.Combine(staging, entry.FullName));
                 // Zip-slip protection: never write outside the staging folder.
                 if (!dest.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"Package entry escapes install folder: {entry.FullName}");
+                    throw new InvalidDataException($"Das Update-Paket enthält einen unzulässigen Pfad ({entry.FullName}).");
                 if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
                 {
                     Directory.CreateDirectory(dest);
@@ -43,7 +43,7 @@ public sealed class UpdateInstaller
         if (!File.Exists(Path.Combine(staging, InstallLayout.AppExeName)))
         {
             Directory.Delete(staging, recursive: true);
-            throw new InvalidDataException($"Package does not contain {InstallLayout.AppExeName}.");
+            throw new InvalidDataException($"Das Update-Paket ist unvollständig ({InstallLayout.AppExeName} fehlt).");
         }
 
         if (Directory.Exists(target))
@@ -76,7 +76,7 @@ public sealed class UpdateInstaller
     public bool Rollback(string reason, bool markBad)
     {
         var state = _layout.LoadState();
-        if (state.Previous is null || !File.Exists(_layout.AppExe(state.Previous))) return false;
+        if (state.Previous is null || state.BadVersions.Contains(state.Previous) || !File.Exists(_layout.AppExe(state.Previous))) return false;
         var from = state.Current ?? "?";
         if (markBad && state.Current is not null && !state.BadVersions.Contains(state.Current)) state.BadVersions.Add(state.Current);
         state.LastRollback = new RollbackRecord { FromVersion = from, ToVersion = state.Previous, Reason = reason, At = DateTimeOffset.UtcNow };
@@ -98,6 +98,12 @@ public sealed class UpdateInstaller
     /// <summary>Keeps only current and previous version folders.</summary>
     public void CleanupOldVersions(InstallState state)
     {
+        // A version that failed to start is never a rollback target: forget it and free its space.
+        if (state.Previous is not null && state.BadVersions.Contains(state.Previous))
+        {
+            state.Previous = null;
+            _layout.SaveState(state);
+        }
         foreach (var v in _layout.InstalledVersions().ToList())
         {
             if (v == state.Current || v == state.Previous) continue;

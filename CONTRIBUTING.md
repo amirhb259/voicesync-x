@@ -1,19 +1,24 @@
-# Contributing
+# Mitwirken
 
-Thanks for helping! A few guidelines:
+Danke für Ihre Hilfe! Ein paar Regeln:
 
-1. **Discuss larger changes first** in an issue.
-2. **Build and test** before opening a pull request:
+1. **Größere Änderungen vorher besprechen** – bitte zuerst ein Issue eröffnen.
+2. **Bauen und testen** vor jedem Pull Request:
    ```powershell
    dotnet build VoiceSyncX.sln -c Release
    dotnet test tests/VoiceSyncX.Tests
    ```
-   Engine tests run automatically when the models are installed (download them once from the
-   app's Models tab). Live-audio tests play speech on your speakers and run only with
+   Modelltests laufen automatisch, wenn die Modelle installiert sind (einmalig in der App unter
+   „Modelle“ laden). Live-Audio-Tests spielen Sprache über die Lautsprecher ab und laufen nur mit
    `$env:VOICESYNCX_AUDIO_TESTS = "1"`.
-3. **No simulated features.** Anything user-visible must be backed by working code and a test.
-4. **Licences:** only add dependencies or models whose licence allows free redistribution in an
-   MIT application (no non-commercial, no territorial restrictions). Update
-   `THIRD_PARTY_NOTICES.md` and pin new model files by SHA-256 in `ModelCatalog`.
-5. **Privacy:** never log or persist recognised speech unless the user explicitly opted in.
-6. **Design:** keep the UI compact and calm — reuse the styles in `src/VoiceSyncX.App/Themes/Theme.xaml`.
+3. **Keine simulierten Funktionen.** Alles, was Nutzer sehen, braucht funktionierenden Code und einen Test.
+4. **Lizenzen:** Nur Abhängigkeiten und Modelle, deren Lizenz die freie Weitergabe in einer
+   MIT-Anwendung erlaubt (nicht „nur nicht-kommerziell“, keine Gebietsbeschränkungen).
+   `THIRD_PARTY_NOTICES.md` aktualisieren und neue Modelldateien in `ModelCatalog` per SHA-256 festlegen.
+5. **Lockfiles:** Paketänderungen mit `dotnet restore --force-evaluate` übernehmen und die
+   `packages.lock.json`-Dateien mit einchecken.
+6. **Datenschutz:** Erkannte Sprache nie protokollieren oder speichern, außer der Nutzer hat es
+   ausdrücklich eingeschaltet.
+7. **Sprache und Design:** Oberflächentexte auf Deutsch, in der Sie-Form. Stile aus
+   `src/VoiceSyncX.App/Themes/Theme.xaml` verwenden – keine Karten, keine Effekte.
+8. **Sicherheit:** Sicherheitslücken nicht als Issue melden, sondern wie in [SECURITY.md](SECURITY.md) beschrieben.

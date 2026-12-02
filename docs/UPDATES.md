@@ -1,84 +1,87 @@
-# Updates, signing and rollback
+# Updates, Signatur und Wiederherstellung
 
-## Release artifacts
+## Dateien einer Veröffentlichung
 
-Each GitHub release (`vX.Y.Z`) contains:
-
-| File | Purpose |
+| Datei | Zweck |
 |---|---|
-| `VoiceSyncX-Setup-X.Y.Z.exe` | Branded installer (first install, repair) |
-| `VoiceSyncX-X.Y.Z-win-x64.zip` | Update package (complete app folder) |
-| `manifest.json` | Version, notes, package URL, size and SHA-256 |
-| `manifest.json.sig` | ECDSA P-256 / SHA-256 signature over the exact bytes of `manifest.json` |
-| `SHA256SUMS.txt` | Hashes of all files, for manual verification |
+| `VoiceSyncX-Setup-X.Y.Z.exe` | Installationsprogramm (Erstinstallation, Reparatur) |
+| `VoiceSyncX-X.Y.Z-win-x64.zip` | Update-Paket (vollständiger Programmordner) |
+| `manifest.json` | Version, Hinweise, Paket-URL, Größe und SHA-256 |
+| `manifest.json.sig` | ECDSA-P-256/SHA-256-Signatur über die exakten Bytes von `manifest.json` |
+| `SHA256SUMS.txt` | Prüfsummen aller Dateien für die manuelle Kontrolle |
 
-The app reads `https://github.com/amirhb259/voicesync-x/releases/latest/download/manifest.json`
-(and `.sig`), at most every 6 hours (configurable, can be turned off) and on demand.
+Die App liest `https://github.com/amirhb259/voicesync-x/releases/latest/download/manifest.json`
+(und `.sig`) höchstens alle 6 Stunden (abschaltbar) oder auf Knopfdruck.
 
-## Verification chain
+## Prüfkette
 
-1. Download `manifest.json` (≤ 1 MB) and `manifest.json.sig` (≤ 64 KB).
-2. Verify the signature with the public keys compiled into the app
-   (`src/VoiceSyncX.Update/UpdateKeys.cs`). Unknown key, wrong algorithm, malformed or invalid
-   signature → rejected (fail closed).
-3. Check product, HTTPS package URL, SHA-256 format; compare versions (only newer versions are
-   offered; versions that previously failed are never offered again).
-4. Download the package and verify **size and SHA-256** against the signed manifest while
-   streaming. Any mismatch deletes the download.
-5. Extract to `app-X.Y.Z.staging` with zip-slip protection, check that `VoiceSyncX.App.exe` exists,
-   atomically rename to `app-X.Y.Z`, and mark the version as *pending*.
+1. `manifest.json` (≤ 1 MB) und `manifest.json.sig` (≤ 64 KB) laden.
+2. Signatur mit den in der App eingebauten öffentlichen Schlüsseln prüfen
+   (`src/VoiceSyncX.Update/UpdateKeys.cs`). Unbekannter Schlüssel, falscher Algorithmus,
+   fehlerhafte oder ungültige Signatur → abgelehnt.
+3. Produkt, HTTPS-Paket-URL, Prüfsummenformat, **strenge Versionsnummer** (`Zahl.Zahl.Zahl`) und
+   Mindest-Windows-Version prüfen. Nur neuere Versionen werden angeboten; Versionen, die schon
+   einmal nicht starteten, nie wieder.
+4. Paket laden und dabei **Größe und SHA-256** gegen das signierte Manifest prüfen. Bei jeder
+   Abweichung oder jedem Fehler wird der Download gelöscht.
+5. In `app-X.Y.Z.staging` entpacken (mit Zip-Slip-Schutz), prüfen, dass `VoiceSyncX.App.exe`
+   enthalten ist, atomar in `app-X.Y.Z` umbenennen und als „ausstehend“ markieren.
 
-The private key exists only as the GitHub Actions secret `UPDATE_SIGNING_KEY` (and in the
-maintainer's offline backup). `vsx-release sign` refuses to sign with a key the app would not
-trust, so an unsigned or mis-signed release cannot be published by accident.
+Der private Schlüssel existiert nur als GitHub-Actions-Secret `UPDATE_SIGNING_KEY` (und in der
+Offline-Sicherung der Maintainer). Im Release-Workflow sieht ihn nur ein einziger Signierschritt in
+einem eigenen Job, in dem kein Fremdcode läuft. `vsx-release sign` verweigert das Signieren mit
+einem Schlüssel, dem die App nicht vertraut.
 
-## Side-by-side install and automatic rollback
+## Installation nebeneinander und automatische Wiederherstellung
 
 ```
 %LOCALAPPDATA%\Programs\VoiceSyncX\
-  VoiceSyncX.exe     launcher (Start menu target)
-  state.json         { current, previous, pending, lastRollback, badVersions }
-  app-1.1.0\         new version
-  app-1.0.0\         previous version (kept for rollback)
-  health\1.1.0.ok    written by the app once it has been running for a few seconds
+  VoiceSyncX.exe     Startprogramm (Ziel der Startmenü-Verknüpfung)
+  state.json         { current, previous, pending, lastRollback, badVersions } (+ state.json.bak)
+  app-1.1.0\         neue Version
+  app-1.0.0\         vorherige Version (für die Wiederherstellung)
+  health\1.1.0.ok    schreibt die App, wenn sie einige Sekunden fehlerfrei läuft
 ```
 
-After an update the app restarts through the launcher, which:
+Nach einem Update startet die App über das Startprogramm neu. Das Startprogramm:
 
-- starts the pending version and waits up to 60 s for its health marker;
-- if the process exits with an error code before reporting healthy, **rolls back immediately**
-  to the previous version, marks the failed version as bad and starts the previous one — the app
-  then explains what happened;
-- if a pending version never becomes healthy across two starts, rolls back as well;
-- once healthy, clears *pending* and deletes versions older than the previous one.
+- startet die ausstehende Version und wartet bis zu 60 s auf die Gesundheitsmarke;
+- beendet sich der Prozess vorher mit Fehlercode, **stellt es sofort die vorherige Version
+  wieder her**, markiert die fehlerhafte Version und startet die vorherige – die App erklärt danach, was passiert ist;
+- wird eine ausstehende Version über zwei Starts nie gesund, wird ebenfalls wiederhergestellt;
+- ist sie gesund, wird „ausstehend“ gelöscht und alles Ältere als die Vorgängerversion entfernt.
 
-Users can also roll back manually: **About → Roll back to X.Y.Z**.
+`state.json` wird dauerhaft geschrieben (Flush, atomarer Austausch, Sicherung als `.bak`). Ist sie
+beschädigt, wird die Sicherung bzw. die neueste installierte Version verwendet.
 
-This flow was tested end to end with real builds: 1.0.0 → 1.0.1 (update applied, healthy) →
-1.0.2 deliberately broken (missing `VoiceSyncX.Core.dll`) → crash `0xE0434352` detected →
-automatic rollback to 1.0.1 with the notice shown.
+Manuell: **Mehr → Vorherige Version wiederherstellen**.
 
-## Releasing
+Getestet (1.0.x und erneut für 1.1.x): Update angewendet und gesund → absichtlich defekte Version
+(fehlende `VoiceSyncX.Core.dll`) → Absturz `0xE0434352` erkannt → automatische Wiederherstellung
+mit Hinweis.
+
+## Veröffentlichen
 
 ```powershell
-# one-time: generate the key pair (private key stays outside the repository)
+# einmalig: Schlüsselpaar erzeugen (privater Schlüssel bleibt außerhalb des Repositorys)
 dotnet run --project tools/VoiceSyncX.ReleaseTool -- keygen --private-out $HOME/.voicesyncx/update-signing-key.pem --keys-source src/VoiceSyncX.Update/UpdateKeys.cs
 gh secret set UPDATE_SIGNING_KEY < $HOME/.voicesyncx/update-signing-key.pem
 
-# each release
-#   1. add a "## [X.Y.Z]" section to CHANGELOG.md
-#   2. git tag vX.Y.Z && git push origin vX.Y.Z
-# .github/workflows/release.yml builds, tests, signs and publishes the release.
+# je Version
+#   1. Abschnitt "## [X.Y.Z]" in CHANGELOG.md ergänzen
+#   2. git tag vX.Y.Z; git push origin vX.Y.Z
+# .github/workflows/release.yml baut, testet, signiert und veröffentlicht.
 ```
 
-### Rotating the signing key
+### Schlüsselwechsel
 
-Add the new public key to `UpdateKeys.Trusted` (keep the old one), release, switch the
-`UPDATE_SIGNING_KEY` secret to the new private key for later releases, and remove the old public
-key after most users have updated.
+Neuen öffentlichen Schlüssel in `UpdateKeys.Trusted` ergänzen (alten behalten), veröffentlichen,
+danach das Secret auf den neuen privaten Schlüssel umstellen und den alten öffentlichen Schlüssel
+entfernen, sobald die meisten Nutzer aktualisiert haben.
 
-### Testing updates locally
+### Updates lokal testen
 
-Set `VOICESYNCX_UPDATE_FEED=http://127.0.0.1:8765/` before starting the launcher and serve a
-folder with `manifest.json`, `manifest.json.sig` and the package. Plain HTTP is accepted only when
-both the feed and the package URL are loopback addresses; signature and hash checks still apply.
+`VOICESYNCX_UPDATE_FEED=http://127.0.0.1:8765/` vor dem Start des Startprogramms setzen und einen
+Ordner mit `manifest.json`, `manifest.json.sig` und Paket bereitstellen. Unverschlüsseltes HTTP
+wird nur akzeptiert, wenn Feed und Paket-URL Loopback-Adressen sind; Signatur- und
+Prüfsummenkontrolle gelten weiterhin.

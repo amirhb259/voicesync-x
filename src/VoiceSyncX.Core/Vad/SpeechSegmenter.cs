@@ -169,6 +169,7 @@ public sealed class SpeechSegmenter
 
         _speech.RemoveRange(cutSample, _speech.Count - cutSample);
         _frameProbs.RemoveRange(Math.Min(cutFrame, frames), carryProbs.Count);
+        _speechFrames = _frameProbs.Count(x => x >= _o.Threshold); // only frames of the emitted part count
         Emit(onSegment, forced: true, trimTrailingFrames: 0);
 
         // Continue the utterance with the remainder.

@@ -42,6 +42,8 @@ public partial class OverlayWindow : Window
         Lines.ItemsSource = _lines;
         SourceInitialized += OnSourceInitialized;
         SizeChanged += (_, _) => Reposition();
+        // Moving to a monitor with another scale factor resizes the window: position again afterwards.
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, Reposition);
         _topmostTimer = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) => EnsureTopmost(), Dispatcher);
         MouseLeftButtonDown += OnMouseDown;
     }

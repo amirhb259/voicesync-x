@@ -21,8 +21,17 @@ public sealed class UpdateService : IDisposable
     public UpdateService()
     {
         CurrentVersion = ManifestVersion.Parse(Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0");
-        Layout = InstallLayout.FromAppDirectory(AppContext.BaseDirectory, out var installedVersion);
-        InstalledVersion = installedVersion;
+        try
+        {
+            Layout = InstallLayout.FromAppDirectory(AppContext.BaseDirectory, out var installedVersion);
+            InstalledVersion = ManifestVersion.IsStrict(installedVersion) ? installedVersion : null;
+            if (InstalledVersion is null) Layout = null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Install layout not detected: {ex.Message}");
+            Layout = null;
+        }
         _http = UpdateClient.CreateHttpClient(CurrentVersion.ToString(3));
         _client = new UpdateClient(_http);
     }
@@ -36,6 +45,9 @@ public sealed class UpdateService : IDisposable
 
     public string ReleasesPage => "https://github.com/amirhb259/voicesync-x/releases";
 
+    /// <summary>Set by the app: saves settings, releases models and the tray icon before a restart.</summary>
+    public Func<Task>? PrepareShutdownAsync { get; set; }
+
     public Task<UpdateCheckResult> CheckAsync(CancellationToken ct) => _client.CheckAsync(CurrentVersion, ct);
 
     public Task<string> DownloadAsync(UpdateManifest manifest, IProgress<double> progress, CancellationToken ct)
@@ -44,14 +56,18 @@ public sealed class UpdateService : IDisposable
         return _client.DownloadPackageAsync(manifest, dir, progress, ct);
     }
 
-    /// <summary>Installs the verified package and restarts through the launcher, which monitors the first start and rolls back on failure.</summary>
-    public void InstallAndRestart(string packagePath, UpdateManifest manifest)
+    /// <summary>Installs the verified package off the UI thread, then restarts through the launcher, which watches the first start and rolls back on failure.</summary>
+    public async Task InstallAndRestartAsync(string packagePath, UpdateManifest manifest)
     {
-        if (Layout is null) throw new InvalidOperationException("Updates can only be installed into an installed copy of VoiceSync X.");
-        new UpdateInstaller(Layout).Install(packagePath, manifest.Version);
-        try { File.Delete(packagePath); } catch { /* best effort */ }
+        if (Layout is null) throw new InvalidOperationException("Updates können nur in einer installierten Version eingespielt werden.");
+        var layout = Layout;
+        await Task.Run(() =>
+        {
+            new UpdateInstaller(layout).Install(packagePath, manifest.Version);
+            try { File.Delete(packagePath); } catch { /* best effort */ }
+        }).ConfigureAwait(true);
         Log.Info($"Installed update {manifest.Version}; restarting via launcher.");
-        RestartViaLauncher();
+        await RestartViaLauncherAsync().ConfigureAwait(true);
     }
 
     public bool CanRollback
@@ -60,29 +76,42 @@ public sealed class UpdateService : IDisposable
         {
             if (Layout is null) return false;
             var s = Layout.LoadState();
-            return s.Previous is not null && File.Exists(Layout.AppExe(s.Previous));
+            return s.Previous is not null && !s.BadVersions.Contains(s.Previous) && File.Exists(Layout.AppExe(s.Previous));
         }
     }
 
     public string? PreviousVersion => Layout?.LoadState().Previous;
 
-    public void RollbackAndRestart()
+    public async Task RollbackAndRestartAsync()
     {
         if (Layout is null) return;
-        if (!new UpdateInstaller(Layout).Rollback("Rolled back by the user.", markBad: false))
-            throw new InvalidOperationException("No previous version is available.");
-        RestartViaLauncher();
+        if (!new UpdateInstaller(Layout).Rollback("Vom Benutzer wiederhergestellt.", markBad: false))
+            throw new InvalidOperationException("Es ist keine vorherige Version vorhanden.");
+        await RestartViaLauncherAsync().ConfigureAwait(true);
     }
 
-    private void RestartViaLauncher()
+    private async Task RestartViaLauncherAsync()
     {
-        Process.Start(new ProcessStartInfo(Layout!.LauncherPath)
+        if (PrepareShutdownAsync is { } prepare)
+        {
+            try { await prepare().ConfigureAwait(true); }
+            catch (Exception ex) { Log.Warn($"Shutdown preparation: {ex.Message}"); }
+        }
+        var psi = new ProcessStartInfo(Layout!.LauncherPath)
         {
             UseShellExecute = false,
-            ArgumentList = { "--wait-pid", Environment.ProcessId.ToString() },
             WorkingDirectory = Layout.Root,
-        });
+        };
+        psi.ArgumentList.Add("--wait-pid");
+        psi.ArgumentList.Add(Environment.ProcessId.ToString());
+        Process.Start(psi)?.Dispose();
         System.Windows.Application.Current.Shutdown();
+        // Native audio or GPU threads must not keep this process alive while the launcher waits.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            Environment.Exit(0);
+        });
     }
 
     /// <summary>
@@ -96,7 +125,17 @@ public sealed class UpdateService : IDisposable
         {
             Layout.MarkHealthy(InstalledVersion);
             var state = Layout.LoadState();
-            if (state.Pending?.Version == InstalledVersion) new UpdateInstaller(Layout).ConfirmHealthy(InstalledVersion);
+            if (state.Pending?.Version == InstalledVersion)
+            {
+                // The launcher confirms too; give it a moment so both do not write at once.
+                Thread.Sleep(1500);
+                if (Layout.LoadState().Pending?.Version == InstalledVersion) new UpdateInstaller(Layout).ConfirmHealthy(InstalledVersion);
+            }
+            else if (state.Pending is null)
+            {
+                // Healthy and settled: remove folders of failed or outdated versions.
+                new UpdateInstaller(Layout).CleanupOldVersions(Layout.LoadState());
+            }
             RefreshLauncher();
         }
         catch (Exception ex)
@@ -109,11 +148,19 @@ public sealed class UpdateService : IDisposable
     public RollbackRecord? TakeRollbackNotice()
     {
         if (Layout is null) return null;
-        var state = Layout.LoadState();
-        if (state.LastRollback is null || state.LastRollback.Acknowledged) return null;
-        state.LastRollback.Acknowledged = true;
-        Layout.SaveState(state);
-        return state.LastRollback;
+        try
+        {
+            var state = Layout.LoadState();
+            if (state.LastRollback is null || state.LastRollback.Acknowledged) return null;
+            state.LastRollback.Acknowledged = true;
+            Layout.SaveState(state);
+            return state.LastRollback;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Rollback notice: {ex.Message}");
+            return null;
+        }
     }
 
     public bool IsBadVersion(string version) => Layout?.LoadState().BadVersions.Contains(version) == true;

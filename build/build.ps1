@@ -16,6 +16,7 @@ param(
     [switch]$SkipTests
 )
 $ErrorActionPreference = "Stop"
+if ($Version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,6}$') { throw "Version must look like 1.2.3 (got '$Version')." }
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $root
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -56,6 +57,27 @@ Get-ChildItem (Join-Path $appDir "runtimes\vulkan") -Directory -ErrorAction Sile
 Get-ChildItem $appDir -Filter *.pdb -Recurse | Remove-Item -Force
 # Static import libraries (.lib) are only needed for linking native code, never at runtime.
 Get-ChildItem $appDir -Filter *.lib -Recurse | Remove-Item -Force
+# Licence texts of everything we redistribute (versions taken from the lock file / runtime config).
+$licenses = Join-Path $appDir "licenses"
+New-Item -ItemType Directory -Force $licenses | Out-Null
+$pkgRoot = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
+$lock = (Get-Content src/VoiceSyncX.Core/packages.lock.json -Raw | ConvertFrom-Json).dependencies.'net10.0-windows7.0'
+$rc = Get-Content (Join-Path $appDir "VoiceSyncX.App.runtimeconfig.json") -Raw | ConvertFrom-Json
+$rt = ($rc.runtimeOptions.includedFrameworks | Where-Object name -eq "Microsoft.NETCore.App").version
+$desk = ($rc.runtimeOptions.includedFrameworks | Where-Object name -eq "Microsoft.WindowsDesktop.App").version
+$copies = @{
+    "onnxruntime-ThirdPartyNotices.txt" = "microsoft.ml.onnxruntime/$($lock.'Microsoft.ML.OnnxRuntime'.resolved)/ThirdPartyNotices.txt"
+    "onnxruntime-LICENSE.txt"           = "microsoft.ml.onnxruntime/$($lock.'Microsoft.ML.OnnxRuntime'.resolved)/LICENSE"
+    "whisper.net-LICENSE.txt"           = "whisper.net/$($lock.'Whisper.net'.resolved)/LICENSE"
+    "dotnet-runtime-THIRD-PARTY-NOTICES.txt" = "microsoft.netcore.app.runtime.win-x64/$rt/THIRD-PARTY-NOTICES.TXT"
+    "windowsdesktop-runtime-LICENSE.txt" = "microsoft.windowsdesktop.app.runtime.win-x64/$desk/LICENSE"
+}
+foreach ($name in $copies.Keys) {
+    $src = Join-Path $pkgRoot $copies[$name]
+    if (-not (Test-Path $src)) { throw "Licence file missing: $src" }
+    Copy-Item $src (Join-Path $licenses $name)
+}
+
 $bundled = Join-Path $appDir "_launcher"
 New-Item -ItemType Directory -Force $bundled | Out-Null
 Copy-Item (Join-Path $launcherDir "VoiceSyncX.exe") $bundled

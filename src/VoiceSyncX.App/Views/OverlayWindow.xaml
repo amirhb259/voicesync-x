@@ -11,10 +11,10 @@
         <Border.Background>
             <SolidColorBrush x:Name="BackgroundBrush" Color="#0E0F12" Opacity="0.62" />
         </Border.Background>
-        <Grid>
+        <StackPanel>
             <StackPanel x:Name="EditHint" Visibility="Collapsed" Margin="0,0,0,6">
-                <TextBlock Text="Drag to position the subtitles" FontSize="12" FontWeight="SemiBold" Foreground="#ECEDEF" />
-                <TextBlock Text="Click “Done” in VoiceSync X when finished" FontSize="11" Foreground="#A0A3AC" />
+                <TextBlock Text="Untertitel mit der Maus verschieben" FontSize="12" FontWeight="SemiBold" Foreground="#ECEDEF" />
+                <TextBlock Text="Danach in VoiceSync X auf „Fertig“ klicken" FontSize="11" Foreground="#A0A3AC" />
             </StackPanel>
             <ItemsControl x:Name="Lines" Margin="0,0,0,0" Focusable="False">
                 <ItemsControl.ItemTemplate>
@@ -38,6 +38,6 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </Grid>
+        </StackPanel>
     </Border>
 </Window>

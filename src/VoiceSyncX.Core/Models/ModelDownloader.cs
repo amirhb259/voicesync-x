@@ -66,7 +66,7 @@ public sealed class ModelDownloader
             else if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
             {
                 File.Delete(part);
-                throw new IOException("Server rejected resume request; please retry.");
+                throw new IOException("Der Server hat das Fortsetzen abgelehnt. Bitte erneut versuchen.");
             }
             response.EnsureSuccessStatusCode();
 
@@ -83,7 +83,7 @@ public sealed class ModelDownloader
             {
                 await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 done += read;
-                if (done > expectedSize) throw new IntegrityException("Download is larger than expected.");
+                if (done > expectedSize) throw new IntegrityException("Der Download ist größer als erwartet und wurde abgebrochen.");
                 if (sw.ElapsedMilliseconds >= 500)
                 {
                     rate = (done - windowStartBytes) / sw.Elapsed.TotalSeconds;
@@ -98,13 +98,13 @@ public sealed class ModelDownloader
         progress?.Report(new DownloadProgress(expectedSize, expectedSize, 0, "Verifying"));
         var actualSize = new FileInfo(part).Length;
         if (actualSize != expectedSize)
-            throw new IOException($"Download incomplete ({actualSize:N0} of {expectedSize:N0} bytes). Retry to resume.");
+            throw new IOException($"Download unvollständig ({actualSize:N0} von {expectedSize:N0} Bytes). Erneut starten, um fortzusetzen.");
 
         var hash = await ComputeSha256Async(part, ct).ConfigureAwait(false);
         if (!hash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
         {
             File.Delete(part);
-            throw new IntegrityException($"SHA-256 mismatch for {Path.GetFileName(destination)}: expected {expectedSha256}, got {hash}. The file was deleted.");
+            throw new IntegrityException($"Prüfsumme von {Path.GetFileName(destination)} stimmt nicht (erwartet {expectedSha256[..12]}…, erhalten {hash[..12]}…). Die Datei wurde gelöscht.");
         }
 
         File.Move(part, destination, overwrite: true);

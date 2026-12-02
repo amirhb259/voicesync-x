@@ -20,6 +20,18 @@ public readonly record struct HotkeyGesture(ModifierKeys Modifiers, Key Key)
         return string.Join("+", parts);
     }
 
+    /// <summary>German key names for display ("Strg + Umschalt + T"); settings keep the invariant form.</summary>
+    public string ToGermanString()
+    {
+        var parts = new List<string>();
+        if (Modifiers.HasFlag(ModifierKeys.Control)) parts.Add("Strg");
+        if (Modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
+        if (Modifiers.HasFlag(ModifierKeys.Shift)) parts.Add("Umschalt");
+        if (Modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
+        parts.Add(KeyName(Key));
+        return string.Join(" + ", parts);
+    }
+
     private static string KeyName(Key k) => k switch
     {
         >= Key.D0 and <= Key.D9 => ((int)(k - Key.D0)).ToString(),

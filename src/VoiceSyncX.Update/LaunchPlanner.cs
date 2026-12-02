@@ -24,18 +24,18 @@ public static class LaunchPlanner
         var current = state.Current;
         if (current is null || !appExists(current))
         {
-            if (state.Previous is not null && appExists(state.Previous))
-                return new LaunchPlan(LaunchAction.RollbackThenLaunch, state.Previous, $"Version {current ?? "?"} is missing on disk.");
-            return new LaunchPlan(LaunchAction.Broken, null, "No installed version found. Please reinstall VoiceSync X.");
+            if (state.Previous is not null && !state.BadVersions.Contains(state.Previous) && appExists(state.Previous))
+                return new LaunchPlan(LaunchAction.RollbackThenLaunch, state.Previous, $"Die Programmdateien von Version {current ?? "?"} fehlen.");
+            return new LaunchPlan(LaunchAction.Broken, null, "Keine installierte Version gefunden. Bitte VoiceSync X neu installieren.");
         }
 
         if (state.Pending is { } pending && pending.Version == current)
         {
             if (isHealthy(current))
                 return new LaunchPlan(LaunchAction.Launch, current); // healthy but not yet confirmed
-            if (pending.Attempts >= MaxStartAttempts && state.Previous is not null && appExists(state.Previous))
+            if (pending.Attempts >= MaxStartAttempts && state.Previous is not null && !state.BadVersions.Contains(state.Previous) && appExists(state.Previous))
                 return new LaunchPlan(LaunchAction.RollbackThenLaunch, state.Previous,
-                    $"Version {current} failed to start {pending.Attempts} times.");
+                    $"Version {current} ließ sich {pending.Attempts}-mal nicht starten.");
             return new LaunchPlan(LaunchAction.LaunchAndVerify, current);
         }
 

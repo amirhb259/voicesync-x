@@ -1,29 +1,37 @@
-name: Bug report
-description: Something does not work as expected
+name: Fehlerbericht
+description: Etwas funktioniert nicht wie erwartet
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: "Sicherheitslücken bitte **nicht** hier melden, sondern vertraulich über Security Advisories (siehe SECURITY.md)."
   - type: textarea
     id: what
     attributes:
-      label: What happened?
-      description: Steps to reproduce, what you expected and what you saw.
+      label: Was ist passiert?
+      description: Schritte zum Nachstellen, was Sie erwartet haben und was stattdessen passiert ist.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: VoiceSync X version
-      placeholder: "About tab, e.g. 1.0.0"
+      label: VoiceSync-X-Version
+      placeholder: "Reiter „Mehr“, z. B. 1.1.0"
     validations:
       required: true
   - type: input
     id: system
     attributes:
-      label: Windows version, GPU and driver
+      label: Windows-Version, Grafikkarte und Treiber
       placeholder: "Windows 11 24H2, Radeon RX 9070 XT, Adrenalin 25.x"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Bereich
+      options: [Audioaufnahme, Spracherkennung, Übersetzung, Untertitel-Overlay, Modelle/Download, Update, Installation/Deinstallation, Sonstiges]
   - type: textarea
     id: log
     attributes:
-      label: Log excerpt
-      description: About → Diagnostic logs. Logs contain technical events only, never speech.
+      label: Auszug aus dem Diagnoseprotokoll
+      description: "„Mehr“ → Diagnoseprotokolle. Die Protokolle enthalten nur technische Ereignisse, keine Gesprächsinhalte."
       render: text

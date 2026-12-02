@@ -48,8 +48,20 @@ public sealed class SignatureFile
     public byte[] ToJsonBytes() => JsonSerializer.SerializeToUtf8Bytes(this, UpdateJsonContext.Default.SignatureFile);
 }
 
-public static class ManifestVersion
+public static partial class ManifestVersion
 {
+    /// <summary>
+    /// Strict "major.minor.patch" check for anything that becomes part of a path (install folders,
+    /// download names). Rejects suffixes, separators and "..".
+    /// </summary>
+    public static bool IsStrict(string? text) => text is not null && StrictPattern().IsMatch(text);
+
+    public static string RequireStrict(string? text) =>
+        IsStrict(text) ? text! : throw new FormatException($"Ungültige Versionsnummer: '{text}'.");
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d{1,4}\.\d{1,4}\.\d{1,6}$")]
+    private static partial System.Text.RegularExpressions.Regex StrictPattern();
+
     /// <summary>Parses "1.2.3" or "v1.2.3" (pre-release suffixes are ignored for ordering).</summary>
     public static Version Parse(string text)
     {

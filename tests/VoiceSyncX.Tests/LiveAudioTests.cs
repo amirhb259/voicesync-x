@@ -20,7 +20,7 @@ public sealed class LiveAudioFactAttribute : FactAttribute
     }
 }
 
-[Collection("live-audio")]
+[Collection("models")]
 public sealed class LiveAudioTests(ITestOutputHelper output)
 {
     private static Process Speak(string text, int repeats)
@@ -77,7 +77,7 @@ public sealed class LiveAudioTests(ITestOutputHelper output)
         var sub = await RunAsync(s, "The bridge is clear, we can cross now.");
         Assert.NotNull(sub);
         output.WriteLine($"{sub!.SourceName}: {sub.Original} -> {sub.Text} ({sub.Latency.TotalMilliseconds:0} ms)");
-        Assert.Equal("powershell", sub.SourceName);
+        Assert.StartsWith("powershell #", sub.SourceName);
         Assert.Contains("brücke", sub.Text.ToLowerInvariant());
     }
 }

@@ -90,9 +90,9 @@ public sealed partial class ModelItemViewModel : ObservableObject
         if (!IsDownloading)
         {
             var part = Info.LocalPath + ".part";
-            Status = IsInstalled ? "Installed · verified"
-                : File.Exists(part) ? $"Paused at {new FileInfo(part).Length / (double)Info.SizeBytes:P0}"
-                : "Not downloaded";
+            Status = IsInstalled ? "Installiert · Prüfsumme bestätigt"
+                : File.Exists(part) ? $"Pausiert bei {new FileInfo(part).Length / (double)Info.SizeBytes:P0}"
+                : "Nicht heruntergeladen";
         }
     }
 
@@ -108,27 +108,27 @@ public sealed partial class ModelItemViewModel : ObservableObject
             {
                 Progress = p.Fraction;
                 Status = p.Stage == "Verifying"
-                    ? "Verifying SHA-256…"
-                    : $"{p.BytesDone / 1048576.0:0} / {p.BytesTotal / 1048576.0:0} MB · {p.BytesPerSecond / 1048576.0:0.0} MB/s";
+                    ? "SHA-256-Prüfsumme wird geprüft …"
+                    : $"{p.BytesDone / 1048576.0:N0} von {p.BytesTotal / 1048576.0:N0} MB · {p.BytesPerSecond / 1048576.0:0.0} MB/s";
             });
             await _downloader.DownloadAsync(Info, progress, _cts.Token);
             Log.Info($"Model downloaded and verified: {Info.FileName}");
         }
         catch (OperationCanceledException)
         {
-            Status = "Paused";
+            Status = "Pausiert";
         }
         catch (Exception ex)
         {
             Log.Error($"Download failed: {Info.FileName}", ex);
-            Status = $"Failed: {ex.Message}";
+            Status = $"Fehlgeschlagen: {UserMessages.Describe(ex)}";
         }
         finally
         {
             IsDownloading = false;
             _cts?.Dispose();
             _cts = null;
-            var failedStatus = Status.StartsWith("Failed", StringComparison.Ordinal) ? Status : null;
+            var failedStatus = Status.StartsWith("Fehlgeschlagen", StringComparison.Ordinal) ? Status : null;
             Refresh();
             if (failedStatus is not null) Status = failedStatus;
         }
@@ -148,9 +148,29 @@ public sealed partial class ModelItemViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Status = $"Could not delete: {ex.Message}";
+            Status = $"Löschen nicht möglich: {UserMessages.Describe(ex)}";
             return;
         }
         Refresh();
     }
+}
+
+/// <summary>A language the user understands (speech in it is not translated).</summary>
+public sealed partial class LanguageChipViewModel : ObservableObject
+{
+    private readonly Action _changed;
+
+    public LanguageChipViewModel(Language language, bool isChecked, Action changed)
+    {
+        Language = language;
+        _isChecked = isChecked;
+        _changed = changed;
+    }
+
+    public Language Language { get; }
+    public string Name => Language.Display;
+
+    [ObservableProperty] private bool _isChecked;
+
+    partial void OnIsCheckedChanged(bool value) => _changed();
 }
